@@ -11,6 +11,7 @@ import type {
 } from '@bothub/core';
 import type { TriggerType } from '@bothub/shared';
 import type { FastifyServerOptions } from 'fastify';
+import type { Redis } from 'ioredis';
 import type { OAuthClientFactory } from './oauth-client';
 import type { OAuthNonceStore } from './oauth-nonce';
 import type { WebhookReplayGuard } from '../routes/webhook-replay';
@@ -30,6 +31,8 @@ export interface AppOptions {
   cookieSecure?: boolean;
   /** Habilita explicitamente `/auth/dev-session`; nunca efetivo em produção. */
   allowDevSession?: boolean;
+  /** Cliente Redis compartilhado; quando presente, viabiliza stores de nonce/jti entre instâncias. */
+  redis?: Redis;
   /** Store de nonces anti-CSRF do login OAuth. */
   oauthNonceStore?: OAuthNonceStore;
   bots?: BotRepository;

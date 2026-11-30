@@ -1,7 +1,9 @@
 import Redis from 'ioredis';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { RedisOAuthNonceStore } from '../src/auth/oauth-nonce-redis';
 import { RedisLockStore } from '../src/queues/locks';
 import { RedisQuotaBudget } from '../src/queues/quota';
+import { RedisWebhookReplayGuard } from '../src/routes/webhook-replay-redis';
 
 const url = process.env.REDIS_URL;
 
@@ -49,5 +51,35 @@ describe.skipIf(!url)('Redis (integração)', () => {
     await expect(budget.consume(1)).rejects.toThrow('Cota diária do YouTube excedida');
     expect((await budget.usage()).used).toBe(100);
     expect(await budget.isPaused()).toBeInstanceOf(Date);
+  });
+
+  it('compartilha nonce OAuth entre instâncias', async () => {
+    const prefix = 'bothub:test:oauth-nonce';
+    const issuer = new RedisOAuthNonceStore(redis, prefix, 60_000);
+    const callbackApp = new RedisOAuthNonceStore(redis, prefix, 60_000);
+    const nonce = await issuer.create();
+
+    try {
+      expect(await callbackApp.consume(nonce)).toBe(true);
+      expect(await issuer.consume(nonce)).toBe(false);
+    } finally {
+      await redis.del(`${prefix}:${nonce}`);
+    }
+  });
+
+  it('compartilha jti de webhook entre instâncias', async () => {
+    const prefix = 'bothub:test:webhook:jti';
+    const apiA = new RedisWebhookReplayGuard(redis, prefix, 60_000);
+    const apiB = new RedisWebhookReplayGuard(redis, prefix, 60_000);
+    const jti = `integration-${Date.now()}`;
+
+    try {
+      expect(await apiA.consume(jti)).toBe(true);
+      expect(await apiB.consume(jti)).toBe(false);
+      expect(await apiB.consume(`${jti}-outro`)).toBe(true);
+    } finally {
+      await redis.del(`${prefix}:${jti}`);
+      await redis.del(`${prefix}:${jti}-outro`);
+    }
   });
 });

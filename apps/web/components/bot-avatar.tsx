@@ -234,6 +234,8 @@ export function BotAvatar({
       {...props}
     >
       {showImage ? (
+        // Imagem local opcional com fallback SVG determinístico; next/image não se aplica.
+        // eslint-disable-next-line @next/next/no-img-element
         <img
           key={src}
           ref={imageRef}

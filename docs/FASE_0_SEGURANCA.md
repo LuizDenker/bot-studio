@@ -39,7 +39,7 @@ Este documento registra as mudanças arquiteturais aplicadas na Fase 0 do roadma
 
 ## Verificação
 
-`corepack pnpm verify` (typecheck + lint + test + build) passou: 158 testes aprovados, 2 pulados (testes de integração Redis), 0 erros de lint e build de todas as aplicações concluído. Após a Etapa 1: 176 aprovados, 2 pulados.
+`corepack pnpm verify` (typecheck + lint + test + build) passou: 158 testes aprovados, 2 pulados (testes de integração Redis), 0 erros de lint e build de todas as aplicações concluído. Após a Etapa 1: 176 aprovados, 2 pulados. Com os stores Redis compartilhados: 180 aprovados, 4 pulados (integração Redis).
 
 ## Etapa 1 — contenção de segurança (atualização)
 
@@ -51,4 +51,4 @@ Este documento registra as mudanças arquiteturais aplicadas na Fase 0 do roadma
 - `assertProductionEnv()` exige OAuth, CORS e webhook secret, rejeita placeholders conhecidos, exige `SESSION_SECRET` ≠ `WEBHOOK_SECRET`, URLs https e `DEV_SESSION_ENABLED=false`.
 - `/health/ready` devolve apenas `dependência indisponível`; o erro real segue no log interno do servidor.
 
-Limitação conhecida: os stores de nonce e de `jti` são em memória por processo. Em deployment com múltiplas instâncias, substituí-los por um store compartilhado (Redis) antes de produção.
+- Nonce OAuth e `jti` de webhook passaram a usar stores Redis compartilhados (`RedisOAuthNonceStore` e `RedisWebhookReplayGuard`) no entrypoint de produção: `SET NX PX` e `GETDEL` garantem uso único entre instâncias. `buildApp` aceita `redis` nas opções e injeta esses stores automaticamente; sem Redis, mantém o fallback em memória apenas para testes/embeds. Se o Redis estiver indisponível em produção, login e webhooks falham fechados, sem aceitar nonce/`jti` por processo.

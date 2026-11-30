@@ -12,6 +12,7 @@ import { HttpError } from './auth/errors';
 import type { AppOptions } from './auth/options';
 import { createGoogleOAuthClient, createSpotifyOAuthClient } from './auth/oauth-client';
 import { createInMemoryOAuthNonceStore } from './auth/oauth-nonce';
+import { RedisOAuthNonceStore } from './auth/oauth-nonce-redis';
 import { createPrismaOAuthAccountStore, createPrismaSessionStore } from './auth/stores';
 import { env } from './env';
 import { authRoutes } from './routes/auth';
@@ -23,6 +24,7 @@ import { healthRoutes } from './routes/health';
 import { runsRoutes } from './routes/runs';
 import { subscriptionRoutes } from './routes/subscriptions';
 import { webhookRoutes } from './routes/webhooks';
+import { RedisWebhookReplayGuard } from './routes/webhook-replay-redis';
 
 // Nunca registramos a query string: o callback OAuth contém `code` e `state`.
 function redactRequest(request: FastifyRequest) {
@@ -97,6 +99,12 @@ export async function buildApp(options: AppOptions = {}) {
 
   await app.register(healthRoutes, { readinessProbes: options.readinessProbes });
   const nodeEnv = (options.nodeEnv ?? env.nodeEnv).trim().toLowerCase();
+  const oauthNonceStore =
+    options.oauthNonceStore ??
+    (options.redis ? new RedisOAuthNonceStore(options.redis) : createInMemoryOAuthNonceStore());
+  const webhookReplayGuard =
+    options.webhookReplayGuard ??
+    (options.redis ? new RedisWebhookReplayGuard(options.redis) : undefined);
 
   await app.register(authRoutes, {
     prefix: '/api/v1',
@@ -114,7 +122,7 @@ export async function buildApp(options: AppOptions = {}) {
     cookieSecure: options.cookieSecure ?? (nodeEnv === 'production' || env.publicBaseUrl.startsWith('https://')),
     allowDevSession:
       (options.allowDevSession ?? env.devSessionEnabled) && nodeEnv !== 'production',
-    oauthNonceStore: options.oauthNonceStore ?? createInMemoryOAuthNonceStore(),
+    oauthNonceStore,
     users: options.users,
   });
 
@@ -158,7 +166,7 @@ export async function buildApp(options: AppOptions = {}) {
       events: options.events,
       secret: options.webhookSecret ?? env.webhookSecret,
       requireJti: options.webhookRequireJti ?? nodeEnv === 'production',
-      replayGuard: options.webhookReplayGuard,
+      replayGuard: webhookReplayGuard,
       enqueueWebhookRun: ({ runId, ruleId }) =>
         options.enqueueManualRun!({ runId, ruleId, trigger: 'WEBHOOK' }),
     });

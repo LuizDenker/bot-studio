@@ -38,6 +38,9 @@ enum RunStatus {
   SUCCEEDED
   PARTIAL
   FAILED
+  LOCKED
+  DISABLED
+  QUOTA_PAUSED
 }
 
 enum RunEventTone {
@@ -48,13 +51,14 @@ enum RunEventTone {
 }
 
 model User {
-  id        String         @id @default(cuid())
-  email     String         @unique
-  name      String?
-  createdAt DateTime       @default(now())
-  accounts  OAuthAccount[]
-  bots      Bot[]
-  sessions  Session[]
+  id           String         @id @default(cuid())
+  email        String         @unique
+  name         String?
+  createdAt    DateTime       @default(now())
+  accounts     OAuthAccount[]
+  bots         Bot[]
+  sessions     Session[]
+  ownedTargets Target[]
 }
 
 model Session {
@@ -73,17 +77,17 @@ model OAuthAccount {
   userId         String
   provider       Provider
   providerUserId String?
-  accessToken     String
-  refreshToken    String?
-  tokenIv         String
-  tokenTag        String
-  refreshTokenIv  String?
+  accessToken    String
+  refreshToken   String?
+  tokenIv        String
+  tokenTag       String
+  refreshTokenIv String?
   refreshTokenTag String?
-  scopes          String[]
-  expiresAt       DateTime?
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
-  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  scopes         String[]
+  expiresAt      DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, provider])
 }
@@ -104,7 +108,7 @@ model Bot {
   events       RunEvent[]
   subscriptions Subscription[]
 
-  @@index([userId])
+  @@index([userId, createdAt(sort: Desc), id(sort: Desc)])
 }
 
 model Rule {
@@ -121,26 +125,31 @@ model Rule {
   runs      Run[]
   events    RunEvent[]
 
-  @@index([botId])
+  @@index([botId, createdAt, id])
 }
 
 model Target {
   id          String           @id @default(cuid())
   botId       String
+  ownerUserId String
   kind        TargetKind
   name        String
   config      Json
   accountId   String?
   createdAt   DateTime         @default(now())
   bot         Bot              @relation(fields: [botId], references: [id], onDelete: Cascade)
+  owner       User             @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
   occurrences ItemOccurrence[]
 
-  @@index([botId])
+  @@index([botId, createdAt, id])
+  @@index([ownerUserId, createdAt])
 }
 
 model Item {
   id          String           @id @default(cuid())
-  fingerprint String           @unique
+  /** Chave de dedupe escopada por dono: legacy mantém o valor do fingerprint antigo. */
+  scopeKey    String           @unique
+  fingerprint String
   provider    Provider
   externalId  String?
   type        String
@@ -152,7 +161,9 @@ model Item {
   createdAt   DateTime         @default(now())
   occurrences ItemOccurrence[]
 
-  @@index([provider])
+  @@index([fingerprint])
+  @@index([provider, externalId])
+  @@index([createdAt(sort: Desc), id(sort: Desc)])
 }
 
 model ItemOccurrence {
@@ -167,7 +178,8 @@ model ItemOccurrence {
   target     Target   @relation(fields: [targetId], references: [id], onDelete: Cascade)
 
   @@unique([itemId, targetId])
-  @@index([targetId])
+  @@index([targetId, itemId])
+  @@index([status, createdAt])
 }
 
 model Run {
@@ -176,16 +188,35 @@ model Run {
   ruleId     String?
   status     RunStatus
   trigger    TriggerType
-  startedAt  DateTime    @default(now())
+  queuedAt   DateTime    @default(now())
+  startedAt  DateTime?
   finishedAt DateTime?
   stats      Json
   error      String?
   bot        Bot         @relation(fields: [botId], references: [id], onDelete: Cascade)
   rule       Rule?       @relation(fields: [ruleId], references: [id])
   events     RunEvent[]
+  outbox     RunOutbox[]
 
-  @@index([botId])
-  @@index([ruleId])
+  @@index([botId, startedAt(sort: Desc), id(sort: Desc)])
+  @@index([ruleId, createdAt])
+  @@index([status, queuedAt])
+}
+
+model RunOutbox {
+  id          String      @id @default(cuid())
+  runId       String
+  ruleId      String
+  trigger     TriggerType
+  status      String      @default("PENDING")
+  attempts    Int         @default(0)
+  lastError   String?
+  createdAt   DateTime    @default(now())
+  publishedAt DateTime?
+  run         Run         @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([runId])
 }
 
 model RunEvent {
@@ -202,8 +233,8 @@ model RunEvent {
   run       Run?         @relation(fields: [runId], references: [id], onDelete: Cascade)
   rule      Rule?        @relation(fields: [ruleId], references: [id], onDelete: SetNull)
 
-  @@index([botId, createdAt])
-  @@index([runId, createdAt])
+  @@index([botId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([runId, createdAt, id])
 }
 
 model Subscription {
@@ -215,5 +246,6 @@ model Subscription {
   createdAt DateTime   @default(now())
   bot       Bot        @relation(fields: [botId], references: [id], onDelete: Cascade)
 
-  @@index([botId])
+  @@index([botId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([botId, revoked, createdAt])
 }

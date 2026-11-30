@@ -3,11 +3,12 @@ export interface WebhookReplayGuard {
   consume(jti: string): Promise<boolean>;
 }
 
-const DEFAULT_TTL_MS = 6 * 60 * 1000;
+/** Cobre a tolerância de timestamp de 5 minutos com folga para tráfego em fila. */
+export const WEBHOOK_REPLAY_TTL_MS = 6 * 60 * 1000;
 const MAX_ENTRIES = 10_000;
 
-/** Guarda em memória os jtis já aceitos. Em múltiplas instâncias, usar store compartilhado. */
-export function createInMemoryWebhookReplayGuard(ttlMs = DEFAULT_TTL_MS): WebhookReplayGuard {
+/** Guarda em memória os jtis já aceitos quando nenhum Redis é injetado. */
+export function createInMemoryWebhookReplayGuard(ttlMs = WEBHOOK_REPLAY_TTL_MS): WebhookReplayGuard {
   const seen = new Map<string, number>();
 
   function prune(now: number): void {

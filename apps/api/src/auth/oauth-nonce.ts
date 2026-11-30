@@ -7,14 +7,12 @@ export interface OAuthNonceStore {
   consume(value: string): Promise<boolean>;
 }
 
-const DEFAULT_TTL_MS = 10 * 60 * 1000;
+/** Mesmo valor do cookie `bothub_oauth_nonce` em `routes/auth.ts`. */
+export const OAUTH_NONCE_TTL_MS = 10 * 60 * 1000;
 const MAX_NONCES = 10_000;
 
-/**
- * Store em memória: o nonce vive apenas no processo que iniciou o fluxo.
- * Para multiple instâncias, substitua por uma implementação compartilhada (Redis).
- */
-export function createInMemoryOAuthNonceStore(ttlMs = DEFAULT_TTL_MS): OAuthNonceStore {
+/** Store em memória, usado quando nenhum cliente Redis é injetado (testes/embeds). */
+export function createInMemoryOAuthNonceStore(ttlMs = OAUTH_NONCE_TTL_MS): OAuthNonceStore {
   const nonces = new Map<string, number>();
 
   function prune(now: number): void {

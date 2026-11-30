@@ -12,6 +12,8 @@ import type {
 } from '@bothub/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../src/app';
+import type { AppOptions } from '../src/auth/options';
+import { createFakeRedis } from './support-redis';
 
 const secret = 'webhook-secret-de-teste';
 const bots = new Map<string, BotRecord>();
@@ -149,7 +151,7 @@ async function injectWebhook(
   });
 }
 
-async function setup() {
+async function setup(overrides: AppOptions = {}) {
   const app = await buildApp({
     logger: false,
     bots: botsRepo,
@@ -158,6 +160,7 @@ async function setup() {
     events: eventsRepo,
     enqueueManualRun: enqueue,
     webhookSecret: secret,
+    ...overrides,
   });
 
   bots.set('bot-1', {
@@ -311,6 +314,28 @@ describe('webhooks assinados', () => {
       expect(withJti.statusCode).toBe(202);
     } finally {
       await productionApp.close();
+    }
+  });
+
+  it('compartilha o jti entre duas instâncias quando Redis é injetado', async () => {
+    const redis = createFakeRedis();
+    const apiA = await setup({ redis: redis.asRedis() });
+    const apiB = await setup({ redis: redis.asRedis() });
+
+    try {
+      const jti = 'entrega-redis-0001';
+      const raw = payload({ jti });
+      const first = await injectWebhook(apiA, raw);
+      expect(first.statusCode).toBe(202);
+      expect(redis.data.has(`bothub:webhook:jti:${jti}`)).toBe(true);
+
+      const replay = await injectWebhook(apiB, raw);
+      expect(replay.statusCode).toBe(401);
+      expect(replay.json()).toMatchObject({ error: 'Entrega já processada' });
+      expect(enqueue).toHaveBeenCalledTimes(1);
+    } finally {
+      await apiA.close();
+      await apiB.close();
     }
   });
 

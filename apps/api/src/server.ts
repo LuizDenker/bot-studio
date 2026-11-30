@@ -18,6 +18,7 @@ const app = await buildApp({
   users: runtime.repositories.users,
   subscriptions: runtime.repositories.subscriptions,
   targets: runtime.repositories.targets,
+  redis: runtime.redis,
   allowDevSession: env.devSessionEnabled,
   enqueueManualRun: ({ runId, ruleId, trigger = 'MANUAL' }) =>
     enqueueManualRun(runtime.queue, { runId, ruleId, trigger }),

@@ -13,6 +13,7 @@ import {
   createInMemoryUserRepository,
   createSessionToken,
 } from './support';
+import { createFakeRedis } from './support-redis';
 
 const STATE_SECRET = 'state-secret';
 const ENCRYPTION_KEY = Buffer.from('a'.repeat(32), 'utf8');
@@ -205,6 +206,40 @@ describe('Login via OAuth', () => {
     const replay = await ctx.app.inject({ method: 'GET', url, cookies: { bothub_oauth_nonce: nonce } });
     expect(replay.statusCode).toBe(400);
     expect(replay.json()).toMatchObject({ error: expect.stringContaining('já utilizado') });
+  });
+
+  it('compartilha o nonce entre instâncias quando Redis é injetado', async () => {
+    const redis = createFakeRedis();
+    const issuer = await setup({ redis: redis.asRedis() });
+    const callbackApp = await setup({ redis: redis.asRedis() });
+
+    try {
+      const start = await issuer.app.inject({ method: 'GET', url: '/api/v1/auth/login/youtube' });
+      expect(start.statusCode).toBe(302);
+      const state = new URL(start.headers.location as string).searchParams.get('state');
+      const nonce = getNonceCookie(start);
+      const key = `bothub:oauth-nonce:${nonce}`;
+      expect(redis.data.has(key)).toBe(true);
+
+      const url = `/api/v1/oauth/youtube/callback?code=auth-code&state=${encodeURIComponent(state as string)}`;
+      const callback = await callbackApp.app.inject({
+        method: 'GET',
+        url,
+        cookies: { bothub_oauth_nonce: nonce },
+      });
+      expect(callback.statusCode).toBe(302);
+      expect(redis.data.has(key)).toBe(false);
+
+      const replay = await issuer.app.inject({
+        method: 'GET',
+        url,
+        cookies: { bothub_oauth_nonce: nonce },
+      });
+      expect(replay.statusCode).toBe(400);
+    } finally {
+      await issuer.app.close();
+      await callbackApp.app.close();
+    }
   });
 
   it('também permite login via Spotify', async () => {
