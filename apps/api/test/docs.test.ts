@@ -22,6 +22,7 @@ describe('documentação OpenAPI', () => {
     for (const path of [
       '/health',
       '/health/ready',
+      '/metrics',
       '/api/v1/auth/login/youtube',
       '/api/v1/auth/login/spotify',
       '/api/v1/oauth/youtube/start',

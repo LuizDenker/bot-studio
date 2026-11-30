@@ -15,12 +15,15 @@ import { createInMemoryOAuthNonceStore } from './auth/oauth-nonce';
 import { RedisOAuthNonceStore } from './auth/oauth-nonce-redis';
 import { createPrismaOAuthAccountStore, createPrismaSessionStore } from './auth/stores';
 import { env } from './env';
+import { metrics } from './metrics';
+import { recordHttpRequest } from './telemetry';
 import { authRoutes } from './routes/auth';
 import { botsRoutes } from './routes/bots';
 import { catalogRoutes } from './routes/catalog';
 import { openApiRoutes } from './routes/docs';
 import { feedsRoutes } from './routes/feeds';
 import { healthRoutes } from './routes/health';
+import { metricsRoutes } from './routes/metrics';
 import { runsRoutes } from './routes/runs';
 import { subscriptionRoutes } from './routes/subscriptions';
 import { webhookRoutes } from './routes/webhooks';
@@ -35,6 +38,8 @@ function redactRequest(request: FastifyRequest) {
     remoteAddress: request.ip,
   };
 }
+
+const requestStarts = new WeakMap<FastifyRequest, [number, number]>();
 
 export async function buildApp(options: AppOptions = {}) {
   const configured = options.logger;
@@ -51,6 +56,29 @@ export async function buildApp(options: AppOptions = {}) {
         };
 
   const app = Fastify({ logger });
+
+  // Observabilidade por requisição: usa o template da rota e nunca a query string.
+  app.addHook('onRequest', async (request) => {
+    requestStarts.set(request, process.hrtime());
+  });
+
+  app.addHook('onResponse', async (request, reply) => {
+    const startedAt = requestStarts.get(request) ?? process.hrtime();
+    const elapsed = process.hrtime(startedAt);
+    const durationMs = elapsed[0] * 1_000 + elapsed[1] / 1_000_000;
+    const route = request.routeOptions?.url ?? request.url.split('?')[0] ?? 'unknown';
+    const labels = { method: request.method, route, status: reply.statusCode };
+
+    metrics.increment('bothub_http_requests_total', labels);
+    metrics.observe('bothub_http_request_duration_ms', labels, durationMs);
+    recordHttpRequest({
+      ...labels,
+      durationMs,
+      startedAt,
+      requestId: request.id,
+    });
+    requestStarts.delete(request);
+  });
 
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof HttpError) {
@@ -104,6 +132,7 @@ export async function buildApp(options: AppOptions = {}) {
   await app.register(openApiRoutes);
 
   await app.register(healthRoutes, { readinessProbes: options.readinessProbes });
+  await app.register(metricsRoutes);
   const nodeEnv = (options.nodeEnv ?? env.nodeEnv).trim().toLowerCase();
   const oauthNonceStore =
     options.oauthNonceStore ??

@@ -1,6 +1,6 @@
 # Fase 0 — estabilização de segurança e autenticação
 
-Este documento registra as mudanças arquiteturais aplicadas na Fase 0 do roadmap de auditoria. Nenhuma tecnologia foi trocada e nenhuma funcionalidade existente foi removida. As Etapas 1 (contenção de segurança), 2 (integridade de dados e concorrência) e 3 (auditoria final e release) endureceram pontos descritos aqui — ver as últimas seções.
+Este documento registra as mudanças arquiteturais aplicadas na Fase 0 do roadmap de auditoria. Nenhuma tecnologia foi trocada e nenhuma funcionalidade existente foi removida. As Etapas 1 (contenção de segurança), 2 (integridade de dados e concorrência), 3 (auditoria final e release) e 4 (observabilidade) endureceram pontos descritos aqui — ver as últimas seções.
 
 ## 1. Login real em produção
 
@@ -70,3 +70,10 @@ Este documento registra as mudanças arquiteturais aplicadas na Fase 0 do roadma
 - Novo teste `apps/api/test/release-audit.test.ts` confirma que a query string não entra no log (`code`/`state` redacionados), que `/health/ready` não devolve host/credencial de dependência ao cliente e que `dev-session` continua 404 em produção mesmo com opt-in forçado.
 - Novo teste E2E `apps/api/test/e2e-release.test.ts` cobre a jornada HTTP completa (`dev-session → catálogo/clone → run → eventos → assinatura/feed → revogação`) com execução real do motor em repositórios em memória, mais bloqueio 403 para segundo usuário em todos os recursos do bot.
 - `docs/CHECKLIST_PRODUCAO.md` documenta pré-deploy, deploy, smoke tests, monitoramento de outbox/occurrences/trava/cota, rollback e matriz de auditoria. Nenhum acesso, migração ou deploy em produção foi feito nesta etapa.
+
+## Etapa 4 — observabilidade (atualização)
+
+- `apps/api/src/metrics.ts` mantém um registry Prometheus em memória com contadores e histograma de buckets fixos; `GET /metrics` funciona mesmo sem coletor OTLP e os rótulos usam apenas template da rota, método e status — nunca a query string.
+- `apps/api/src/app.ts` mede cada requisição nos hooks `onRequest`/`onResponse`, gerando o span OTel `http.request` com duração, status e `bothub.request_id`. `apps/api/src/telemetry.ts` espelha eventos do motor e alertas no scrape local; rótulos de cota usam `phase` (baixa cardinalidade) em vez da mensagem completa.
+- `apps/api/test/metrics.test.ts` cobre contador/histograma HTTP, não vazamento de segredos da query string, espelhamento de `rule.finished` e classificação de alerta de cota. O endpoint foi documentado em `openapi.json` e verificado em `docs.test.ts`.
+- Nenhuma dependência, migração ou acesso a produção foi adicionado nesta etapa.

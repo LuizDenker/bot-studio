@@ -8,7 +8,7 @@ Plataforma para criar, publicar e executar bots de curadoria que adicionam músi
 - [`docs/FASE_0_SEGURANCA.md`](docs/FASE_0_SEGURANCA.md) — mudanças arquiteturais da Fase 0 (login OAuth real, isolamento cross-tenant, cookies e hardening de dependências).
 - [`docs/CHECKLIST_PRODUCAO.md`](docs/CHECKLIST_PRODUCAO.md) — auditoria final e checklist de release (Etapa 3): pré-deploy, smoke tests, monitoramento e rollback.
 - `.env.example` — variáveis de ambiente necessárias.
-- **Fases 1 a 9, Fase 0 de segurança e Etapas 1 a 3 de auditoria** implementadas: monorepo pnpm, Fastify 5, Prisma, BullMQ, Next.js, Docker Compose, Vitest, domínio, OAuth YouTube/Spotify, providers de descoberta, workers, formatos de saída, frontend do hub, estúdio visual, timeline de execuções, documentação OpenAPI/Swagger UI, contenção de segurança, integridade/concorrência e checklist de release.
+- **Fases 1 a 9, Fase 0 de segurança e Etapas 1 a 4 de auditoria** implementadas: monorepo pnpm, Fastify 5, Prisma, BullMQ, Next.js, Docker Compose, Vitest, domínio, OAuth YouTube/Spotify, providers de descoberta, workers, formatos de saída, frontend do hub, estúdio visual, timeline de execuções, documentação OpenAPI/Swagger UI, contenção de segurança, integridade/concorrência, checklist de release e observabilidade com `/metrics`.
 
 ## Começando
 
@@ -47,7 +47,7 @@ Com a API rodando na porta 3001:
 
 A especificação cobre health, auth/OAuth e conexões, webhooks assinados, catálogo, bots/regras/targets, execuções, assinaturas e feeds. Para disparar uma regra com trigger `WEBHOOK`, use `POST /webhooks/{provider}` com `x-bothub-timestamp` e `x-bothub-signature: sha256=<hmac>` calculado sobre o corpo bruto com `webhook:${WEBHOOK_SECRET}`; o payload mínimo é `{ "ruleId": "...", "jti": "<id-unico>" }` (`jti` obrigatório em produção, opcional em dev; entregas repetidas são rejeitadas via Redis compartilhado entre instâncias). Rotas autenticadas usam o cookie `bothub_session`; em desenvolvimento você pode obter um com `POST /api/v1/auth/dev-session` **apenas quando** `DEV_SESSION_ENABLED=true` (rota sempre indisponível em produção). Os assets da UI são servidos pelos plugins `@fastify/swagger`/`@fastify/swagger-ui`, sem CDN. Os rewrites do Next.js cobrem `/api/v1/*`, `/feeds/*`, `/health` e `/health/ready`; para a documentação use a porta 3001 diretamente.
 
-A telemetria é opcional: cada evento do motor gera um span com `ruleId`/`runId`/`botId` e contadores de execuções, alertas e pausas por cota. Falhas (`FAILED`) e cota excedida também aparecem como logs estruturados `{"event":"alert",...}`. Para exportar via OTLP/HTTP, defina `OTEL_EXPORTER_OTLP_ENDPOINT` (por exemplo, `http://localhost:4318`); sem ela a aplicação roda sem exportador.
+A telemetria é opcional: cada evento do motor gera um span com `ruleId`/`runId`/`botId` e contadores de execuções, alertas e pausas por cota. Requisições HTTP também viram spans `http.request` com método, template da rota, status, duração e `requestId` — sem registrar a query string. Falhas (`FAILED`) e cota excedida aparecem como logs estruturados `{"event":"alert",...}`. Para exportar via OTLP/HTTP, defina `OTEL_EXPORTER_OTLP_ENDPOINT` (por exemplo, `http://localhost:4318`); sem ela a aplicação roda sem exportador. Independentemente do coletor, `GET /metrics` expõe contadores e histogramas em formato Prometheus (`bothub_http_requests_total`, `bothub_http_request_duration_ms`, `bothub_run_events_total`, `bothub_run_alerts_total`, `bothub_run_quota_pauses_total`).
 
 ## Verificação e CI
 

@@ -42,7 +42,7 @@ corepack pnpm exec vitest run apps/api/test/prisma-integration.test.ts apps/api/
 
 ## 3. Smoke tests pós-deploy
 
-- [ ] `GET /openapi.json` e `GET /docs` respondem sem autenticação.
+- [ ] `GET /openapi.json`, `GET /docs` e `GET /metrics` respondem sem autenticação.
 - [ ] `POST /api/v1/auth/dev-session` responde **404** em produção.
 - [ ] Login OAuth (YouTube e Spotify) emite cookie `bothub_session` httpOnly/secure.
 - [ ] `GET /api/v1/catalog` lista presets; `POST /catalog/:slug/clone` cria bot do usuário autenticado.
@@ -56,6 +56,8 @@ corepack pnpm exec vitest run apps/api/test/prisma-integration.test.ts apps/api/
 | Sinal | Onde observar | Ação inicial |
 |---|---|---|
 | `/health/ready` 503 | logs da API/orquestrador | Verificar Postgres/Redis; não liberar tráfego até voltar a 200 |
+| `bothub_http_requests_total` por status/rota | `GET /metrics` | Comparar 5xx/4xx com a baseline; investigar picos por rota |
+| `bothub_http_request_duration_ms` (p50/p95) | `GET /metrics` | Verificar latência de API, feeds e callbacks OAuth |
 | `run_event.persist_error` | logs da API/worker | Verificar gravação de `RunEvent` e permissões do banco |
 | Outbox `PENDING`/`PROCESSING` antiga | `RunOutbox` | Verificar publicador, conexão Redis e `lastError`; republicar sem duplicar `jobId` |
 | Occurrences `PENDING`/`FAILED` | `ItemOccurrence` | Investigar com `reconcilePendingOccurrences()`; **nunca reenviar automaticamente** |
@@ -64,7 +66,7 @@ corepack pnpm exec vitest run apps/api/test/prisma-integration.test.ts apps/api/
 | Muitos 429 | API/Redis | Ajustar limite por IP/usuário e investigar abuso |
 | Latência/erros em feeds | API | Confirmar `FEED_CACHE_MAX_AGE`, limite de itens e ETag |
 
-Se `OTEL_EXPORTER_OTLP_ENDPOINT` estiver definido, exportar spans `bothub.engine.*` e os contadores `bothub.run.events`, `bothub.run.alerts` e `bothub.run.quota_pauses`. Alertas estruturados `{"event":"alert",...}` também devem ser consumidos.
+Se `OTEL_EXPORTER_OTLP_ENDPOINT` estiver definido, exportar spans `bothub.engine.*` e `http.request`, além dos contadores `bothub.http.requests`, `bothub.http.request_duration`, `bothub.run.events`, `bothub.run.alerts` e `bothub.run.quota_pauses`. Sem coletor, `GET /metrics` já expõe `bothub_http_requests_total`, `bothub_http_request_duration_ms`, `bothub_run_events_total`, `bothub_run_alerts_total` e `bothub_run_quota_pauses_total` em formato Prometheus. Alertas estruturados `{"event":"alert",...}` também devem ser consumidos.
 
 ## 5. Rollback
 
@@ -87,6 +89,7 @@ Se `OTEL_EXPORTER_OTLP_ENDPOINT` estiver definido, exportar spans `bothub.engine
 | SSRF/DNS rebinding | `fetchSafe()` com IP validado em cada redirect | `apps/api/test/ssrf-pinning.test.ts` |
 | Duplo efeito externo | Reserva `PENDING` + máquina de estados + outbox | `packages/core/test/integrity.test.ts`, `apps/api/test/run-intent.test.ts` |
 | Jornada completa | E2E clonar → rodar → eventos → feed → revogar + isolamento | `apps/api/test/e2e-release.test.ts` |
+| Métrica sem vazamento | Rota/query string nunca entram como rótulo; severity/phase têm baixa cardinalidade | `apps/api/test/metrics.test.ts` |
 | Vulnerabilidades conhecidas | `pnpm audit --audit-level moderate` no CI e em `verify:release` | `.github/workflows/ci.yml` |
 
 ## 7. Critério de aceite da Etapa 3

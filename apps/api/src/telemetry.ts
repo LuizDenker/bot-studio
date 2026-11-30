@@ -1,5 +1,6 @@
 import { metrics, SpanStatusCode, trace, type Attributes } from '@opentelemetry/api';
 import { NodeSDK } from '@opentelemetry/sdk-node';
+import { metrics as localMetrics } from './metrics';
 
 /**
  * Observabilidade do motor sem exigir coletor: sem `OTEL_EXPORTER_OTLP_ENDPOINT`
@@ -41,6 +42,13 @@ const alertCounter = meter.createCounter('bothub.run.alerts', {
 });
 const quotaCounter = meter.createCounter('bothub.run.quota_pauses', {
   description: 'Execuções ignoradas porque a cota diária foi pausada.',
+});
+const httpRequestCounter = meter.createCounter('bothub.http.requests', {
+  description: 'Requisições HTTP atendidas pela API.',
+});
+const httpDurationHistogram = meter.createHistogram('bothub.http.request_duration', {
+  description: 'Duração das requisições HTTP.',
+  unit: 'ms',
 });
 
 function text(value: unknown): string | undefined {
@@ -136,7 +144,17 @@ export function onAlert(sink: AlertSink): () => void {
 
 export function emitAlert(alert: Alert): void {
   alertCounter.add(1, { kind: alert.kind, severity: alert.severity });
-  if (alert.kind === 'quota_exceeded') quotaCounter.add(1, { reason: alert.reason });
+  localMetrics.increment('bothub_run_alerts_total', {
+    kind: alert.kind,
+    severity: alert.severity,
+  });
+  if (alert.kind === 'quota_exceeded') {
+    quotaCounter.add(1, { reason: alert.reason });
+    // Rótulo de baixa cardinalidade: a mensagem completa continua no alerta estruturado.
+    localMetrics.increment('bothub_run_quota_pauses_total', {
+      phase: alert.phase ?? 'engine',
+    });
+  }
 
   console.warn(JSON.stringify({ event: 'alert', ...alert }));
   trace.getActiveSpan()?.addEvent('alert', {
@@ -203,4 +221,43 @@ export function recordRunEvent(event: string, detail: EventDetail): void {
     event,
     ...(text(detail.status) ? { status: text(detail.status) } : {}),
   });
+  localMetrics.increment('bothub_run_events_total', {
+    event,
+    ...(text(detail.status) ? { status: text(detail.status) } : {}),
+  });
+}
+
+export interface HttpRequestTelemetry {
+  method: string;
+  /** Template da rota (`/api/v1/bots/:id`), nunca a URL com query string. */
+  route: string;
+  status: number;
+  durationMs: number;
+  /** Tupla de `process.hrtime()`, aceita como `TimeInput` pelo OpenTelemetry. */
+  startedAt?: [number, number];
+  requestId?: string;
+}
+
+/** Span e métricas HTTP; o tempo de início veio do hook `onRequest`. */
+export function recordHttpRequest(input: HttpRequestTelemetry): void {
+  const attributes: Attributes = {
+    'http.request.method': input.method,
+    'http.route': input.route,
+    'http.response.status_code': input.status,
+    ...(input.requestId ? { 'bothub.request_id': input.requestId } : {}),
+  };
+
+  const span = tracer.startSpan(`http ${input.method} ${input.route}`, {
+    attributes,
+    ...(input.startedAt !== undefined ? { startTime: input.startedAt } : {}),
+  });
+  if (input.status >= 500) {
+    span.setStatus({ code: SpanStatusCode.ERROR, message: `HTTP ${input.status}` });
+  } else {
+    span.setStatus({ code: SpanStatusCode.OK });
+  }
+  span.end();
+
+  httpRequestCounter.add(1, attributes);
+  httpDurationHistogram.record(input.durationMs, attributes);
 }
