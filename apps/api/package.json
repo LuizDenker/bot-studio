@@ -1,0 +1,47 @@
+{
+  "name": "@bothub/api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "start": "tsx src/server.ts",
+    "worker": "tsx src/worker.ts",
+    "worker:dev": "tsx watch src/worker.ts",
+    "build": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "prisma:generate": "dotenv -e ../../.env -- prisma generate",
+    "prisma:migrate": "dotenv -e ../../.env -- prisma migrate dev",
+    "seed": "dotenv -e ../../.env -- tsx src/seed.ts"
+  },
+  "dependencies": {
+    "@bothub/core": "workspace:*",
+    "@bothub/formats": "workspace:*",
+    "@bothub/shared": "workspace:*",
+    "@fastify/cookie": "^11.0.0",
+    "@fastify/cors": "^10.0.0",
+    "@fastify/rate-limit": "^10.0.0",
+    "@fastify/swagger": "9.9.5",
+    "@fastify/swagger-ui": "5.2.0",
+    "@opentelemetry/api": "1.10.0",
+    "@opentelemetry/sdk-node": "0.301.2",
+    "@prisma/client": "^6.0.0",
+    "bullmq": "^5.0.0",
+    "dotenv": "^16.4.0",
+    "fastify": "^5.0.0",
+    "google-auth-library": "^9.15.1",
+    "googleapis": "^144.0.0",
+    "ioredis": "^5.4.0",
+    "rss-parser": "^3.13.0",
+    "zod": "^4.6.6"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "dotenv-cli": "^8.0.0",
+    "fast-xml-parser": "^5.12.1",
+    "msw": "^2.7.0",
+    "prisma": "^6.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0"
+  }
+}

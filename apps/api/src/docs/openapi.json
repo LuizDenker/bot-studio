@@ -1,0 +1,1488 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Bothub API",
+    "version": "1.0.0",
+    "description": "API de curadoria de bots de música e podcasts. A interface Swagger UI fica em `/docs` e este documento em `/openapi.json` (espelho em `/docs/json`). Rotas autenticadas usam o cookie httpOnly `bothub_session`, criado por `GET /api/v1/auth/login/youtube`, `GET /api/v1/auth/login/spotify`, pelo fluxo OAuth ou por `POST /api/v1/auth/dev-session` em desenvolvimento. Feeds públicos usam o token da `Subscription` no caminho da URL.",
+    "license": {
+      "name": "Uso interno",
+      "url": "https://bothub.local/license"
+    }
+  },
+  "servers": [
+    {
+      "url": "http://localhost:3001",
+      "description": "API Fastify (padrão)"
+    },
+    {
+      "url": "/",
+      "description": "Mesma origem do Next.js (rewrites de /api/v1, /feeds e /health)"
+    }
+  ],
+  "tags": [
+    { "name": "health", "description": "Healthcheck" },
+    { "name": "auth", "description": "Sessão, OAuth e conexões" },
+    { "name": "catalog", "description": "Catálogo de presets" },
+    { "name": "bots", "description": "Bots, regras e destinos" },
+    { "name": "runs", "description": "Disparo e histórico de execuções" },
+    { "name": "subscriptions", "description": "Tokens públicos de assinatura" },
+    { "name": "feeds", "description": "Saídas públicas (RSS, playlists, OPML)" },
+    { "name": "docs", "description": "Documentação da API" }
+  ],
+  "components": {
+    "securitySchemes": {
+      "sessionCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "bothub_session",
+        "description": "Cookie httpOnly de sessão (SameSite=lax; secure quando PUBLIC_BASE_URL começa com https)."
+      }
+    },
+    "parameters": {
+      "BotId": {
+        "name": "botId",
+        "in": "path",
+        "required": true,
+        "description": "ID do bot.",
+        "schema": { "type": "string" }
+      },
+      "RuleId": {
+        "name": "ruleId",
+        "in": "path",
+        "required": true,
+        "description": "ID da regra.",
+        "schema": { "type": "string" }
+      },
+      "TargetId": {
+        "name": "targetId",
+        "in": "path",
+        "required": true,
+        "description": "ID do destino.",
+        "schema": { "type": "string" }
+      },
+      "SubscriptionId": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "description": "ID da assinatura.",
+        "schema": { "type": "string" }
+      },
+      "Slug": {
+        "name": "slug",
+        "in": "path",
+        "required": true,
+        "description": "Slug do preset.",
+        "schema": { "type": "string" }
+      },
+      "Provider": {
+        "name": "provider",
+        "in": "path",
+        "required": true,
+        "description": "Provider da conexão: `youtube` ou `spotify`. A revogação remota hoje só é feita para YouTube; para Spotify a conta local é removida.",
+        "schema": { "type": "string", "enum": ["youtube", "spotify"] }
+      },
+      "FeedToken": {
+        "name": "token",
+        "in": "path",
+        "required": true,
+        "description": "Token público da assinatura. Não requer cookie, mas a assinatura não pode estar revogada e o bot precisa estar ativo.",
+        "schema": { "type": "string" }
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "Requisição inválida.",
+        "content": {
+          "application/json": { "schema": { "$ref": "#/components/schemas/Error" } }
+        }
+      },
+      "Unauthorized": {
+        "description": "Sem sessão ativa.",
+        "content": {
+          "application/json": { "schema": { "$ref": "#/components/schemas/Error" } }
+        }
+      },
+      "Forbidden": {
+        "description": "Recurso não pertence ao usuário da sessão.",
+        "content": {
+          "application/json": { "schema": { "$ref": "#/components/schemas/Error" } }
+        }
+      },
+      "NotFound": {
+        "description": "Recurso não encontrado ou indisponível.",
+        "content": {
+          "application/json": { "schema": { "$ref": "#/components/schemas/Error" } }
+        }
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "required": ["error"],
+        "properties": { "error": { "type": "string" } }
+      },
+      "Ok": {
+        "type": "object",
+        "required": ["ok"],
+        "properties": { "ok": { "type": "boolean" } }
+      },
+      "Health": {
+        "type": "object",
+        "required": ["status", "uptime", "timestamp"],
+        "properties": {
+          "status": { "type": "string", "enum": ["ok"] },
+          "uptime": { "type": "number", "description": "Segundos desde o início do processo." },
+          "timestamp": { "type": "string", "format": "date-time" }
+        }
+      },
+      "ReadinessCheck": {
+        "type": "object",
+        "required": ["status", "latencyMs"],
+        "properties": {
+          "status": { "type": "string", "enum": ["ok", "error"] },
+          "latencyMs": { "type": "integer", "minimum": 0 },
+          "error": { "type": "string" }
+        }
+      },
+      "Readiness": {
+        "type": "object",
+        "required": ["status", "checks"],
+        "properties": {
+          "status": { "type": "string", "enum": ["ok", "degraded"] },
+          "checks": {
+            "type": "object",
+            "additionalProperties": { "$ref": "#/components/schemas/ReadinessCheck" }
+          }
+        }
+      },
+      "DevSessionInput": {
+        "type": "object",
+        "description": "Apenas em desenvolvimento; em produção a rota responde 404.",
+        "properties": {
+          "userId": { "type": "string", "description": "ID de um usuário existente." },
+          "email": { "type": "string", "description": "E-mail para findOrCreate do usuário demo." }
+        }
+      },
+      "Connection": {
+        "type": "object",
+        "required": ["provider", "scopes", "connectedAt", "expiresAt"],
+        "properties": {
+          "provider": { "type": "string", "enum": ["YOUTUBE", "SPOTIFY"] },
+          "scopes": { "type": "array", "items": { "type": "string" } },
+          "connectedAt": { "type": "string", "format": "date-time" },
+          "expiresAt": { "type": ["string", "null"], "format": "date-time" }
+        },
+        "description": "Tokens nunca são expostos."
+      },
+      "ConnectionsResponse": {
+        "type": "object",
+        "required": ["connections"],
+        "properties": {
+          "connections": { "type": "array", "items": { "$ref": "#/components/schemas/Connection" } }
+        }
+      },
+      "RefreshedConnection": {
+        "type": "object",
+        "required": ["provider", "scopes", "expiresAt"],
+        "properties": {
+          "provider": { "type": "string", "enum": ["YOUTUBE", "SPOTIFY"] },
+          "scopes": { "type": "array", "items": { "type": "string" } },
+          "expiresAt": { "type": ["string", "null"], "format": "date-time" }
+        }
+      },
+      "Preset": {
+        "type": "object",
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "description",
+          "category",
+          "timezone",
+          "formats",
+          "ruleTypes",
+          "ruleCount",
+          "targetCount"
+        ],
+        "properties": {
+          "id": { "type": "string" },
+          "slug": { "type": "string" },
+          "name": { "type": "string" },
+          "description": { "type": ["string", "null"] },
+          "category": { "type": "string", "enum": ["YOUTUBE", "PODCAST", "RSS"] },
+          "timezone": { "type": "string" },
+          "personality": { "$ref": "#/components/schemas/SpherePersonality" },
+          "formats": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "YOUTUBE_PLAYLIST",
+                "SPOTIFY_PLAYLIST",
+                "M3U",
+                "M3U8",
+                "XSPF",
+                "RSS_FEED",
+                "OPML"
+              ]
+            }
+          },
+          "ruleTypes": { "type": "array", "items": { "type": "string" } },
+          "ruleCount": { "type": "integer" },
+          "targetCount": { "type": "integer" }
+        }
+      },
+      "SpherePersonality": {
+        "type": "object",
+        "description": "Elenco autoral da esfera; compartilhado com o frontend via @bothub/shared.",
+        "required": ["palette", "face", "voice"],
+        "properties": {
+          "palette": {
+            "type": "string",
+            "enum": ["cobalt", "petrol", "ultramarine", "ice", "steel"]
+          },
+          "face": {
+            "type": "object",
+            "required": ["eyes", "mouth", "accessory"],
+            "properties": {
+              "eyes": { "type": "string", "enum": ["visor", "dots", "bars", "equalizer"] },
+              "mouth": { "type": "string", "enum": ["smile", "wave", "flat"] },
+              "accessory": { "type": "string", "enum": ["antenna", "headphones", "dial", "studio"] }
+            }
+          },
+          "voice": { "type": "string" }
+        }
+      },
+      "PresetsResponse": {
+        "type": "object",
+        "required": ["presets"],
+        "properties": {
+          "presets": { "type": "array", "items": { "$ref": "#/components/schemas/Preset" } }
+        }
+      },
+      "BotInput": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "description": { "type": ["string", "null"] },
+          "timezone": { "type": "string" },
+          "enabled": { "type": "boolean" }
+        }
+      },
+      "Bot": {
+        "type": "object",
+        "required": [
+          "id",
+          "userId",
+          "name",
+          "description",
+          "enabled",
+          "timezone",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": { "type": "string" },
+          "userId": { "type": "string" },
+          "name": { "type": "string" },
+          "description": { "type": ["string", "null"] },
+          "enabled": { "type": "boolean" },
+          "timezone": { "type": "string" },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "BotResponse": {
+        "type": "object",
+        "required": ["bot"],
+        "properties": { "bot": { "$ref": "#/components/schemas/Bot" } }
+      },
+      "BotsResponse": {
+        "type": "object",
+        "required": ["bots"],
+        "properties": {
+          "bots": { "type": "array", "items": { "$ref": "#/components/schemas/Bot" } }
+        }
+      },
+      "RuleTrigger": {
+        "type": "object",
+        "required": ["type"],
+        "properties": {
+          "type": { "type": "string", "enum": ["CRON", "MANUAL", "WEBHOOK"] },
+          "cron": { "type": "string", "description": "Expressão cron quando type=CRON." },
+          "tz": {
+            "type": "string",
+            "description": "Timezone do agendamento (ex.: America/Sao_Paulo)."
+          }
+        }
+      },
+      "RuleInput": {
+        "type": "object",
+        "required": ["type", "trigger", "params"],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "youtube.search",
+              "youtube.channel",
+              "podcast.watch",
+              "podcast.discover",
+              "rss.aggregate",
+              "spotify.search"
+            ]
+          },
+          "trigger": { "$ref": "#/components/schemas/RuleTrigger" },
+          "params": { "type": "object", "additionalProperties": true }
+        }
+      },
+      "Rule": {
+        "type": "object",
+        "required": [
+          "id",
+          "botId",
+          "type",
+          "config",
+          "trigger",
+          "enabled",
+          "lastRunAt",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": { "type": "string" },
+          "botId": { "type": "string" },
+          "type": { "type": "string" },
+          "config": { "type": "object", "additionalProperties": true },
+          "trigger": { "$ref": "#/components/schemas/RuleTrigger" },
+          "enabled": { "type": "boolean" },
+          "lastRunAt": { "type": ["string", "null"], "format": "date-time" },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "RulePatch": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["enabled"],
+            "properties": { "enabled": { "type": "boolean" } }
+          },
+          { "$ref": "#/components/schemas/RuleInput" }
+        ]
+      },
+      "RuleResponse": {
+        "type": "object",
+        "required": ["rule"],
+        "properties": { "rule": { "$ref": "#/components/schemas/Rule" } }
+      },
+      "RulesResponse": {
+        "type": "object",
+        "required": ["rules"],
+        "properties": {
+          "rules": { "type": "array", "items": { "$ref": "#/components/schemas/Rule" } }
+        }
+      },
+      "TargetKind": {
+        "type": "string",
+        "enum": ["YOUTUBE_PLAYLIST", "SPOTIFY_PLAYLIST", "M3U", "M3U8", "XSPF", "RSS_FEED", "OPML"]
+      },
+      "TargetInput": {
+        "type": "object",
+        "required": ["kind", "name"],
+        "properties": {
+          "kind": { "$ref": "#/components/schemas/TargetKind" },
+          "name": { "type": "string", "minLength": 1 },
+          "config": { "type": "object", "additionalProperties": true, "default": {} },
+          "accountId": {
+            "type": ["string", "null"],
+            "description": "Conta OAuth usada pelo adapter (YouTube ou Spotify). Quando ausente, o adapter usa a primeira conta conectada do provider correspondente."
+          }
+        }
+      },
+      "Target": {
+        "type": "object",
+        "required": ["id", "botId", "kind", "name", "config", "accountId", "createdAt"],
+        "properties": {
+          "id": { "type": "string" },
+          "botId": { "type": "string" },
+          "kind": { "$ref": "#/components/schemas/TargetKind" },
+          "name": { "type": "string" },
+          "config": { "type": "object", "additionalProperties": true },
+          "accountId": { "type": ["string", "null"] },
+          "createdAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "TargetResponse": {
+        "type": "object",
+        "required": ["target"],
+        "properties": { "target": { "$ref": "#/components/schemas/Target" } }
+      },
+      "TargetsResponse": {
+        "type": "object",
+        "required": ["targets"],
+        "properties": {
+          "targets": { "type": "array", "items": { "$ref": "#/components/schemas/Target" } }
+        }
+      },
+      "RunQueued": {
+        "type": "object",
+        "required": ["runId", "status"],
+        "properties": {
+          "runId": { "type": "string" },
+          "status": { "type": "string", "enum": ["QUEUED"] }
+        }
+      },
+      "RunStats": {
+        "type": "object",
+        "required": ["found", "added", "skipped", "failed", "quotaUsed"],
+        "properties": {
+          "found": { "type": "integer" },
+          "added": { "type": "integer" },
+          "skipped": { "type": "integer" },
+          "failed": { "type": "integer" },
+          "quotaUsed": { "type": "integer" }
+        }
+      },
+      "Run": {
+        "type": "object",
+        "required": [
+          "id",
+          "botId",
+          "ruleId",
+          "status",
+          "trigger",
+          "startedAt",
+          "finishedAt",
+          "stats",
+          "error"
+        ],
+        "properties": {
+          "id": { "type": "string" },
+          "botId": { "type": "string" },
+          "ruleId": { "type": ["string", "null"] },
+          "status": {
+            "type": "string",
+            "enum": ["QUEUED", "RUNNING", "SUCCEEDED", "PARTIAL", "FAILED"]
+          },
+          "trigger": { "type": "string", "enum": ["CRON", "MANUAL", "WEBHOOK"] },
+          "startedAt": { "type": "string", "format": "date-time" },
+          "finishedAt": { "type": ["string", "null"], "format": "date-time" },
+          "stats": { "$ref": "#/components/schemas/RunStats" },
+          "error": { "type": ["string", "null"] }
+        }
+      },
+      "RunsResponse": {
+        "description": "Máximo de 50 execuções mais recentes.",
+        "type": "object",
+        "required": ["runs"],
+        "properties": {
+          "runs": { "type": "array", "items": { "$ref": "#/components/schemas/Run" } }
+        }
+      },
+      "RunEvent": {
+        "type": "object",
+        "description": "Linha da timeline de execução; `details` varia conforme o evento.",
+        "required": [
+          "id",
+          "botId",
+          "runId",
+          "ruleId",
+          "kind",
+          "tone",
+          "message",
+          "details",
+          "createdAt"
+        ],
+        "properties": {
+          "id": { "type": "string" },
+          "botId": { "type": "string" },
+          "runId": { "type": ["string", "null"] },
+          "ruleId": { "type": ["string", "null"] },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "rule.queued",
+              "rule.started",
+              "rule.discovered",
+              "rule.persisted",
+              "rule.target",
+              "rule.finished",
+              "rule.failed",
+              "rule.locked",
+              "rule.skipped"
+            ]
+          },
+          "tone": { "type": "string", "enum": ["info", "success", "warning", "error"] },
+          "message": { "type": "string" },
+          "details": { "type": "object", "additionalProperties": true },
+          "createdAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "RunEventsResponse": {
+        "description": "Até 200 eventos mais recentes, do mais novo para o mais antigo.",
+        "type": "object",
+        "required": ["events"],
+        "properties": {
+          "events": { "type": "array", "items": { "$ref": "#/components/schemas/RunEvent" } }
+        }
+      },
+      "SubscriptionFormat": {
+        "type": "string",
+        "enum": ["M3U", "M3U8", "XSPF", "RSS_FEED", "OPML"],
+        "description": "Mesma lista exportada por `SUBSCRIPTION_FORMATS` em @bothub/formats."
+      },
+      "SubscriptionInput": {
+        "type": "object",
+        "required": ["format"],
+        "properties": { "format": { "$ref": "#/components/schemas/SubscriptionFormat" } }
+      },
+      "Subscription": {
+        "type": "object",
+        "required": ["id", "botId", "token", "format", "revoked", "createdAt"],
+        "properties": {
+          "id": { "type": "string" },
+          "botId": { "type": "string" },
+          "token": { "type": "string" },
+          "format": { "$ref": "#/components/schemas/SubscriptionFormat" },
+          "revoked": { "type": "boolean" },
+          "createdAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "SubscriptionCreated": {
+        "type": "object",
+        "required": ["id", "token", "format", "url"],
+        "properties": {
+          "id": { "type": "string" },
+          "token": { "type": "string" },
+          "format": { "$ref": "#/components/schemas/SubscriptionFormat" },
+          "url": {
+            "type": "string",
+            "description": "Caminho público do feed, ex.: /feeds/<token>/rss.xml"
+          }
+        }
+      },
+      "SubscriptionsResponse": {
+        "type": "object",
+        "required": ["subscriptions"],
+        "properties": {
+          "subscriptions": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Subscription" }
+          }
+        }
+      },
+      "RevokedSubscription": {
+        "type": "object",
+        "required": ["revoked"],
+        "properties": { "revoked": { "type": "boolean" } }
+      }
+    }
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "operationId": "health",
+        "tags": ["health"],
+        "summary": "Healthcheck (liveness)",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "API saudável.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Health" } }
+            }
+          }
+        }
+      }
+    },
+    "/health/ready": {
+      "get": {
+        "operationId": "healthReady",
+        "tags": ["health"],
+        "summary": "Readiness de Postgres e Redis",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Dependências prontas para receber tráfego.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Readiness" } }
+            }
+          },
+          "503": {
+            "description": "Uma ou mais dependências indisponíveis.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Readiness" } }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/login/youtube": {
+      "get": {
+        "operationId": "youtubeLogin",
+        "tags": ["auth"],
+        "summary": "Inicia login com YouTube/Google",
+        "description": "Fluxo público de entrada. O state de login não exige sessão; o callback cria/localiza o usuário pela identidade do provider e emite o cookie `bothub_session`.",
+        "security": [],
+        "responses": {
+          "302": {
+            "description": "Redireciona para o consentimento do Google.",
+            "headers": { "Location": { "schema": { "type": "string", "format": "uri" } } }
+          },
+          "501": {
+            "description": "Login indisponível porque o provider não expõe identidade ou o repositório de usuários não está configurado.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Error" } }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/login/spotify": {
+      "get": {
+        "operationId": "spotifyLogin",
+        "tags": ["auth"],
+        "summary": "Inicia login com Spotify",
+        "description": "Fluxo público de entrada. O state de login não exige sessão; o callback cria/localiza o usuário pela identidade do provider e emite o cookie `bothub_session`.",
+        "security": [],
+        "responses": {
+          "302": {
+            "description": "Redireciona para o consentimento da Spotify.",
+            "headers": { "Location": { "schema": { "type": "string", "format": "uri" } } }
+          },
+          "501": {
+            "description": "Login indisponível porque o provider não expõe identidade ou o repositório de usuários não está configurado.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Error" } }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/dev-session": {
+      "post": {
+        "operationId": "devSession",
+        "tags": ["auth"],
+        "summary": "Cria sessão de desenvolvimento",
+        "description": "Bootstrap local apenas. Retorna 404 quando `NODE_ENV=production`.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/DevSessionInput" } }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Cookie `bothub_session` definido (httpOnly, SameSite=lax).",
+            "headers": {
+              "Set-Cookie": { "schema": { "type": "string" } }
+            },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Ok" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/v1/oauth/youtube/start": {
+      "get": {
+        "operationId": "youtubeOAuthStart",
+        "tags": ["auth"],
+        "summary": "Inicia OAuth do YouTube (PKCE + state)",
+        "security": [{ "sessionCookie": [] }],
+        "responses": {
+          "302": {
+            "description": "Redireciona para o consentimento do Google.",
+            "headers": { "Location": { "schema": { "type": "string", "format": "uri" } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/api/v1/oauth/youtube/callback": {
+      "get": {
+        "operationId": "youtubeOAuthCallback",
+        "tags": ["auth"],
+        "summary": "Troca o código do Google por tokens criptografados",
+        "description": "Valida o `state` HMAC (10 min). No modo `connect`, exige sessão e usa o `userId`; no modo `login`, resolve a identidade e emite a sessão. Tokens nunca aparecem na resposta nem nos logs.",
+        "security": [{}, { "sessionCookie": [] }],
+        "parameters": [
+          { "name": "code", "in": "query", "required": true, "schema": { "type": "string" } },
+          { "name": "state", "in": "query", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "302": {
+            "description": "Redireciona para `/bots` no login ou `/connections?youtube=connected` na conexão.",
+            "headers": { "Location": { "schema": { "type": "string", "format": "uri" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/api/v1/oauth/youtube/refresh": {
+      "post": {
+        "operationId": "youtubeOAuthRefresh",
+        "tags": ["auth"],
+        "summary": "Renova o access token do YouTube",
+        "security": [{ "sessionCookie": [] }],
+        "responses": {
+          "200": {
+            "description": "Token renovado.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/RefreshedConnection" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/v1/auth/spotify": {
+      "get": {
+        "operationId": "spotifyOAuthStart",
+        "tags": ["auth"],
+        "summary": "Inicia OAuth da Spotify (PKCE + state)",
+        "description": "Escopos: `playlist-read-private`, `playlist-modify-private` e `playlist-modify-public`.",
+        "security": [{ "sessionCookie": [] }],
+        "responses": {
+          "302": {
+            "description": "Redireciona para o consentimento da Spotify.",
+            "headers": { "Location": { "schema": { "type": "string", "format": "uri" } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/api/v1/auth/spotify/callback": {
+      "get": {
+        "operationId": "spotifyOAuthCallback",
+        "tags": ["auth"],
+        "summary": "Troca o código da Spotify por tokens criptografados",
+        "description": "Valida o `state` HMAC (10 min) e o `provider`. No modo `connect`, exige sessão e usa o `userId`; no modo `login`, resolve a identidade e emite a sessão. Tokens nunca aparecem na resposta nem nos logs.",
+        "security": [{}, { "sessionCookie": [] }],
+        "parameters": [
+          { "name": "code", "in": "query", "required": true, "schema": { "type": "string" } },
+          { "name": "state", "in": "query", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "302": {
+            "description": "Redireciona para `/bots` no login ou `/connections?spotify=connected` na conexão.",
+            "headers": { "Location": { "schema": { "type": "string", "format": "uri" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/api/v1/auth/spotify/refresh": {
+      "post": {
+        "operationId": "spotifyOAuthRefresh",
+        "tags": ["auth"],
+        "summary": "Renova o access token da Spotify",
+        "description": "Usa o `refresh_token` criptografado. Se a Spotify devolver um novo refresh token, ele substitui o anterior.",
+        "security": [{ "sessionCookie": [] }],
+        "responses": {
+          "200": {
+            "description": "Token renovado.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/RefreshedConnection" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/v1/connections": {
+      "get": {
+        "operationId": "listConnections",
+        "tags": ["auth"],
+        "summary": "Lista conexões OAuth do usuário",
+        "description": "Retorna provider, escopos e datas; nunca expõe tokens.",
+        "security": [{ "sessionCookie": [] }],
+        "responses": {
+          "200": {
+            "description": "Conexões do usuário.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ConnectionsResponse" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/api/v1/connections/{provider}": {
+      "delete": {
+        "operationId": "deleteConnection",
+        "tags": ["auth"],
+        "summary": "Remove uma conexão OAuth",
+        "description": "Aceita `youtube` e `spotify`. Para YouTube a revogação no Google é best-effort; para Spotify apenas a conta local é removida.",
+        "security": [{ "sessionCookie": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/Provider" }],
+        "responses": {
+          "204": { "description": "Conexão removida, sem corpo." },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/v1/catalog": {
+      "get": {
+        "operationId": "listCatalog",
+        "tags": ["catalog"],
+        "summary": "Lista presets do catálogo",
+        "description": "Rota pública; o catálogo é estático no servidor (`packages/core/src/presets.ts`).",
+        "security": [],
+        "parameters": [
+          { "name": "q", "in": "query", "schema": { "type": "string", "maxLength": 120 } },
+          {
+            "name": "type",
+            "in": "query",
+            "schema": { "type": "string", "enum": ["YOUTUBE", "PODCAST", "RSS"] }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "schema": { "$ref": "#/components/schemas/TargetKind" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Presets filtrados.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/PresetsResponse" } }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" }
+        }
+      }
+    },
+    "/api/v1/catalog/{slug}/clone": {
+      "post": {
+        "operationId": "clonePreset",
+        "tags": ["catalog"],
+        "summary": "Clona um preset para o usuário da sessão",
+        "security": [{ "sessionCookie": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/Slug" }],
+        "responses": {
+          "201": {
+            "description": "Bot clonado com novos IDs para regras e destinos.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/BotResponse" } }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/v1/bots": {
+      "get": {
+        "operationId": "listBots",
+        "tags": ["bots"],
+        "summary": "Lista os bots do usuário",
+        "security": [{ "sessionCookie": [] }],
+        "responses": {
+          "200": {
+            "description": "Bots do usuário.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/BotsResponse" } }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      },
+      "post": {
+        "operationId": "createBot",
+        "tags": ["bots"],
+        "summary": "Cria um bot",
+        "security": [{ "sessionCookie": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/BotInput" } }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Bot criado.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/BotResponse" } }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/api/v1/bots/{botId}": {
+      "parameters": [{ "$ref": "#/components/parameters/BotId" }],
+      "get": {
+        "operationId": "getBot",
+        "tags": ["bots"],
+        "summary": "Busca um bot do usuário",
+        "security": [{ "sessionCookie": [] }],
+        "responses": {
+          "200": {
+            "description": "Bot encontrado.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/BotResponse" } }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "patch": {
+        "operationId": "updateBot",
+        "tags": ["bots"],
+        "summary": "Atualiza nome, descrição, timezone ou enabled",
+        "security": [{ "sessionCookie": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/BotInput" } }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Bot atualizado.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/BotResponse" } }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "delete": {
+        "operationId": "deleteBot",
+        "tags": ["bots"],
+        "summary": "Remove um bot e seus registros dependentes",
+        "security": [{ "sessionCookie": [] }],
+        "responses": {
+          "200": {
+            "description": "Bot removido.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Ok" } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/v1/bots/{botId}/rules": {
+      "parameters": [{ "$ref": "#/components/parameters/BotId" }],
+      "get": {
+        "operationId": "listRules",
+        "tags": ["bots"],
+        "summary": "Lista regras do bot",
+        "security": [{ "sessionCookie": [] }],
+        "responses": {
+          "200": {
+            "description": "Regras do bot.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/RulesResponse" } }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      },
+      "post": {
+        "operationId": "addRule",
+        "tags": ["bots"],
+        "summary": "Cria uma regra (validada por Zod compartilhado)",
+        "security": [{ "sessionCookie": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/RuleInput" } }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Regra criada.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/RuleResponse" } }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/v1/rules/{ruleId}": {
+      "parameters": [{ "$ref": "#/components/parameters/RuleId" }],
+      "patch": {
+        "operationId": "updateRule",
+        "tags": ["bots"],
+        "summary": "Ativa/desativa ou atualiza uma regra",
+        "security": [{ "sessionCookie": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/RulePatch" } }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Regra atualizada.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/RuleResponse" } }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "delete": {
+        "operationId": "deleteRule",
+        "tags": ["bots"],
+        "summary": "Remove uma regra",
+        "security": [{ "sessionCookie": [] }],
+        "responses": {
+          "200": {
+            "description": "Regra removida.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Ok" } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/v1/bots/{botId}/targets": {
+      "parameters": [{ "$ref": "#/components/parameters/BotId" }],
+      "get": {
+        "operationId": "listTargets",
+        "tags": ["bots"],
+        "summary": "Lista destinos do bot",
+        "security": [{ "sessionCookie": [] }],
+        "responses": {
+          "200": {
+            "description": "Destinos do bot.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/TargetsResponse" } }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      },
+      "post": {
+        "operationId": "addTarget",
+        "tags": ["bots"],
+        "summary": "Cria um destino",
+        "security": [{ "sessionCookie": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/TargetInput" } }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Destino criado.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/TargetResponse" } }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/v1/targets/{targetId}": {
+      "delete": {
+        "operationId": "deleteTarget",
+        "tags": ["bots"],
+        "summary": "Remove um destino",
+        "security": [{ "sessionCookie": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/TargetId" }],
+        "responses": {
+          "200": {
+            "description": "Destino removido.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Ok" } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/v1/rules/{ruleId}/run": {
+      "post": {
+        "operationId": "runRule",
+        "tags": ["runs"],
+        "summary": "Dispara a execução manual de uma regra",
+        "security": [{ "sessionCookie": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/RuleId" }],
+        "responses": {
+          "202": {
+            "description": "Run criado e enfileirado no BullMQ.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/RunQueued" } }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/v1/bots/{botId}/run": {
+      "post": {
+        "operationId": "runBot",
+        "tags": ["runs"],
+        "summary": "Dispara uma regra do bot",
+        "description": "Usa `ruleId` do corpo quando informado; caso contrário, a primeira regra habilitada (ou a primeira da lista).",
+        "security": [{ "sessionCookie": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/BotId" }],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": { "ruleId": { "type": "string" } }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Run criado e enfileirado.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/RunQueued" } }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/v1/bots/{botId}/runs": {
+      "get": {
+        "operationId": "listRuns",
+        "tags": ["runs"],
+        "summary": "Histórico de execuções do bot",
+        "security": [{ "sessionCookie": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/BotId" }],
+        "responses": {
+          "200": {
+            "description": "Até 50 execuções mais recentes.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/RunsResponse" } }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/api/v1/bots/{botId}/events": {
+      "get": {
+        "operationId": "listRunEvents",
+        "tags": ["runs"],
+        "summary": "Timeline de execuções do bot",
+        "security": [{ "sessionCookie": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/BotId" },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 200, "default": 200 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Eventos recentes, mais novos primeiro.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/RunEventsResponse" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/api/v1/bots/{botId}/subscriptions": {
+      "parameters": [{ "$ref": "#/components/parameters/BotId" }],
+      "get": {
+        "operationId": "listSubscriptions",
+        "tags": ["subscriptions"],
+        "summary": "Lista assinaturas do bot",
+        "security": [{ "sessionCookie": [] }],
+        "responses": {
+          "200": {
+            "description": "Assinaturas do bot.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SubscriptionsResponse" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      },
+      "post": {
+        "operationId": "createSubscription",
+        "tags": ["subscriptions"],
+        "summary": "Emite um token público de feed",
+        "security": [{ "sessionCookie": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/SubscriptionInput" } }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Assinatura criada com URL do feed.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SubscriptionCreated" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/api/v1/subscriptions/{id}": {
+      "delete": {
+        "operationId": "revokeSubscription",
+        "tags": ["subscriptions"],
+        "summary": "Revoga um token de assinatura",
+        "security": [{ "sessionCookie": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/SubscriptionId" }],
+        "responses": {
+          "200": {
+            "description": "Assinatura revogada.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/RevokedSubscription" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/feeds/{token}/rss.xml": {
+      "get": {
+        "operationId": "feedRss",
+        "tags": ["feeds"],
+        "summary": "Feed RSS 2.0 dos itens do bot",
+        "description": "Público por token; exige bot ativo e assinatura não revogada. Máximo de 100 itens. Suporta `If-None-Match` (ETag) com 304.",
+        "security": [],
+        "parameters": [{ "$ref": "#/components/parameters/FeedToken" }],
+        "responses": {
+          "200": {
+            "description": "Feed RSS 2.0.",
+            "headers": {
+              "ETag": { "schema": { "type": "string" } },
+              "Cache-Control": { "schema": { "type": "string", "example": "private, max-age=300" } }
+            },
+            "content": { "application/rss+xml": { "schema": { "type": "string" } } }
+          },
+          "304": { "description": "Conteúdo não alterado (ETag)." },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/feeds/{token}/playlist.m3u8": {
+      "get": {
+        "operationId": "feedM3u8",
+        "tags": ["feeds"],
+        "summary": "Playlist M3U8 gerada sob demanda",
+        "security": [],
+        "parameters": [{ "$ref": "#/components/parameters/FeedToken" }],
+        "responses": {
+          "200": {
+            "description": "Playlist M3U8.",
+            "content": { "application/vnd.apple.mpegurl": { "schema": { "type": "string" } } }
+          },
+          "304": { "description": "Conteúdo não alterado (ETag)." },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/feeds/{token}/playlist.m3u": {
+      "get": {
+        "operationId": "feedM3u",
+        "tags": ["feeds"],
+        "summary": "Playlist M3U gerada sob demanda",
+        "security": [],
+        "parameters": [{ "$ref": "#/components/parameters/FeedToken" }],
+        "responses": {
+          "200": {
+            "description": "Playlist M3U.",
+            "content": { "audio/mpegurl": { "schema": { "type": "string" } } }
+          },
+          "304": { "description": "Conteúdo não alterado (ETag)." },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/feeds/{token}/playlist.xspf": {
+      "get": {
+        "operationId": "feedXspf",
+        "tags": ["feeds"],
+        "summary": "Playlist XSPF gerada sob demanda",
+        "security": [],
+        "parameters": [{ "$ref": "#/components/parameters/FeedToken" }],
+        "responses": {
+          "200": {
+            "description": "Playlist XSPF.",
+            "content": { "application/xspf+xml": { "schema": { "type": "string" } } }
+          },
+          "304": { "description": "Conteúdo não alterado (ETag)." },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/feeds/{token}/subscriptions.opml": {
+      "get": {
+        "operationId": "feedOpml",
+        "tags": ["feeds"],
+        "summary": "OPML com as assinaturas ativas do dono do bot",
+        "security": [],
+        "parameters": [{ "$ref": "#/components/parameters/FeedToken" }],
+        "responses": {
+          "200": {
+            "description": "Documento OPML 2.0.",
+            "content": { "text/x-opml": { "schema": { "type": "string" } } }
+          },
+          "304": { "description": "Conteúdo não alterado (ETag)." },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/webhooks/{provider}": {
+      "post": {
+        "operationId": "webhookRun",
+        "tags": ["webhooks"],
+        "summary": "Dispara uma regra WEBHOOK assinada",
+        "description": "Assinatura HMAC-SHA256 do corpo bruto, enviada em `x-bothub-signature` como `sha256=<hex>`, com `x-bothub-timestamp` em milissegundos (tolerância de 5 minutos). A chave é derivada de `SESSION_SECRET`. A regra precisa estar ativa, com `trigger.type = WEBHOOK`, e o provider deve corresponder ao tipo da regra (ou `generic`).",
+        "security": [],
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": ["youtube", "spotify", "podcast", "rss", "generic"]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["ruleId"],
+                "properties": {
+                  "ruleId": { "type": "string" },
+                  "event": { "type": "string" },
+                  "data": { "type": "object", "additionalProperties": true }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Run criado e execução enfileirada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["runId", "status"],
+                  "properties": {
+                    "runId": { "type": "string" },
+                    "status": { "type": "string", "example": "QUEUED" }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": {
+            "description": "Regra ou bot indisponível para webhooks.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Error" } }
+            }
+          }
+        }
+      }
+    },
+    "/openapi.json": {
+      "get": {
+        "operationId": "openApiJson",
+        "tags": ["docs"],
+        "summary": "Especificação OpenAPI em JSON",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Documento OpenAPI 3.1.0.",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    },
+    "/docs": {
+      "get": {
+        "operationId": "swaggerUi",
+        "tags": ["docs"],
+        "summary": "Swagger UI interativo",
+        "description": "Interface servida pelo @fastify/swagger-ui; a especificação é carregada de `/docs/json`.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "HTML da Swagger UI.",
+            "content": { "text/html": { "schema": { "type": "string" } } }
+          }
+        }
+      }
+    },
+    "/docs/json": {
+      "get": {
+        "operationId": "swaggerUiSpec",
+        "tags": ["docs"],
+        "summary": "Especificação usada pela Swagger UI",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Documento OpenAPI 3.1.0.",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    }
+  }
+}

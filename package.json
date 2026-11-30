@@ -1,0 +1,38 @@
+{
+  "name": "bothub",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.23.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "corepack pnpm --parallel --filter @bothub/api --filter @bothub/web dev",
+    "dev:api": "corepack pnpm --filter @bothub/api dev",
+    "dev:web": "corepack pnpm --filter @bothub/web dev",
+    "dev:player": "corepack pnpm --filter @bothub/player dev",
+    "build": "corepack pnpm -r --if-present build",
+    "typecheck": "corepack pnpm -r --if-present typecheck",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:ci": "vitest run --reporter=verbose",
+    "lint": "eslint .",
+    "verify": "corepack pnpm typecheck && corepack pnpm lint && corepack pnpm test && corepack pnpm build",
+    "format": "prettier --write .",
+    "db:generate": "corepack pnpm --filter @bothub/api prisma:generate",
+    "db:migrate": "corepack pnpm --filter @bothub/api prisma:migrate",
+    "db:seed": "corepack pnpm --filter @bothub/api seed"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.0.0",
+    "@types/node": "^22.0.0",
+    "eslint": "^9.0.0",
+    "eslint-config-prettier": "^9.1.0",
+    "globals": "^15.0.0",
+    "prettier": "^3.4.0",
+    "typescript": "^5.7.0",
+    "typescript-eslint": "^8.0.0",
+    "vitest": "^4.1.12"
+  }
+}

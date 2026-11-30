@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.next/
+coverage/
+*.log
+*.tsbuildinfo
+.env
+.env.*.local
+!.env.example
+.DS_Store
+Thumbs.db
+desktop.ini
+.turbo/
+.pnpm-store/

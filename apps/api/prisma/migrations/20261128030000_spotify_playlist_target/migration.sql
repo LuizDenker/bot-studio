@@ -1,0 +1,2 @@
+-- AlterEnum
+ALTER TYPE "TargetKind" ADD VALUE 'SPOTIFY_PLAYLIST';
