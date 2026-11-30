@@ -7,7 +7,7 @@ Este documento é o guia operacional para publicar o monorepo após a Etapa 2. *
 - [ ] `git status` limpo e commit/tag da revisão a publicar identificado.
 - [ ] `corepack pnpm verify:release` passou (typecheck, lint, testes, build e `pnpm audit --audit-level moderate`).
 - [ ] Testes opt-in de integração passaram com `DATABASE_URL`/`REDIS_URL` locais e `RUN_INTEGRATION_TESTS=1`.
-- [ ] `DATABASE_URL`, `REDIS_URL`, `PUBLIC_BASE_URL`, `CORS_ORIGIN`, `SESSION_SECRET`, `WEBHOOK_SECRET`, `TOKEN_ENCRYPTION_KEY`, `YOUTUBE_*`, `SPOTIFY_*` definidos no ambiente de destino.
+- [ ] `POSTGRES_PASSWORD`, `DATABASE_URL`, `REDIS_URL`, `PUBLIC_BASE_URL`, `CORS_ORIGIN`, `SESSION_SECRET`, `WEBHOOK_SECRET`, `TOKEN_ENCRYPTION_KEY`, `YOUTUBE_*`, `SPOTIFY_*` definidos no ambiente de destino.
 - [ ] `assertProductionEnv()` aceita a configuração: URLs https, secrets com valor real, `SESSION_SECRET` ≠ `WEBHOOK_SECRET`, `DEV_SESSION_ENABLED=false`, CORS sem `*`.
 - [ ] A mesma `TOKEN_ENCRYPTION_KEY` (32 bytes em base64) em **todas** as instâncias API/worker; a rotação exige plano separado.
 - [ ] Redirect URIs OAuth registrados nos provedores apontando para o domínio https definitivo.
@@ -92,6 +92,18 @@ Se `OTEL_EXPORTER_OTLP_ENDPOINT` estiver definido, exportar spans `bothub.engine
 | Métrica sem vazamento | Rota/query string nunca entram como rótulo; severity/phase têm baixa cardinalidade | `apps/api/test/metrics.test.ts` |
 | Vulnerabilidades conhecidas | `pnpm audit --audit-level moderate` no CI e em `verify:release` | `.github/workflows/ci.yml` |
 
-## 7. Critério de aceite da Etapa 3
+## 7. Critério de aceite
 
-Release considerado pronto quando `verify:release` estiver verde, os testes de integração locais passarem, o checklist de smoke for executado no ambiente de destino por alguém com acesso autorizado e nenhum acesso a produção tiver sido feito durante a implementação local. A Etapa 3 termina aqui; novas fases exigem escopo separado.
+Release considerado pronto quando `verify:release` e `release:check` estiverem verdes, os testes de integração locais passarem, o checklist de smoke for executado no ambiente de destino por alguém com acesso autorizado e nenhum acesso a produção tiver sido feito durante a implementação local.
+
+## 8. Etapa 5 — preparação de release local (concluída ✅)
+
+- `.dockerignore` impede que `.env`, `.git`, `node_modules`, builds e logs sejam copiados para as imagens.
+- `scripts/release-check.mjs` (comando `corepack pnpm release:check`) valida, sem exibir valores de segredos:
+  - variáveis obrigatórias (`POSTGRES_PASSWORD`, `DATABASE_URL`, `REDIS_URL`, `SESSION_SECRET`, `TOKEN_ENCRYPTION_KEY`, `WEBHOOK_SECRET`);
+  - `DATABASE_URL`/`REDIS_URL` apontando para `localhost`/`127.0.0.1` nesta checagem;
+  - presença dos ignores e dos Dockerfiles referenciados no `docker-compose.yml`;
+  - `docker compose config --quiet` quando o Docker CLI está disponível (pulado com aviso quando não está);
+  - `prisma migrate status` no Postgres local e, por fim, `verify:release`.
+- Smoke HTTP opcional: `RELEASE_SMOKE_URL=http://localhost:3001 corepack pnpm release:check` consulta `/health`, `/health/ready`, `/metrics` e `/openapi.json`. A URL é recusada se não for local.
+- Validação realizada neste workspace: `release:check` terminou em `OK`; o Docker CLI não está instalado, então apenas essa checagem foi pulada com aviso. Nenhum deploy ou acesso a produção foi feito.

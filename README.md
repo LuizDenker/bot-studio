@@ -8,7 +8,7 @@ Plataforma para criar, publicar e executar bots de curadoria que adicionam músi
 - [`docs/FASE_0_SEGURANCA.md`](docs/FASE_0_SEGURANCA.md) — mudanças arquiteturais da Fase 0 (login OAuth real, isolamento cross-tenant, cookies e hardening de dependências).
 - [`docs/CHECKLIST_PRODUCAO.md`](docs/CHECKLIST_PRODUCAO.md) — auditoria final e checklist de release (Etapa 3): pré-deploy, smoke tests, monitoramento e rollback.
 - `.env.example` — variáveis de ambiente necessárias.
-- **Fases 1 a 9, Fase 0 de segurança e Etapas 1 a 4 de auditoria** implementadas: monorepo pnpm, Fastify 5, Prisma, BullMQ, Next.js, Docker Compose, Vitest, domínio, OAuth YouTube/Spotify, providers de descoberta, workers, formatos de saída, frontend do hub, estúdio visual, timeline de execuções, documentação OpenAPI/Swagger UI, contenção de segurança, integridade/concorrência, checklist de release e observabilidade com `/metrics`.
+- **Fases 1 a 9, Fase 0 de segurança e Etapas 1 a 5 de auditoria** implementadas: monorepo pnpm, Fastify 5, Prisma, BullMQ, Next.js, Docker Compose, Vitest, domínio, OAuth YouTube/Spotify, providers de descoberta, workers, formatos de saída, frontend do hub, estúdio visual, timeline de execuções, documentação OpenAPI/Swagger UI, contenção de segurança, integridade/concorrência, checklist de release, observabilidade com `/metrics` e checagem de release local.
 
 ## Começando
 
@@ -55,7 +55,7 @@ A telemetria é opcional: cada evento do motor gera um span com `ruleId`/`runId`
 corepack pnpm verify
 ```
 
-O comando roda `typecheck`, `lint`, `test` e `build` em sequência. Para incluir a auditoria de dependências, use `corepack pnpm verify:release`. O mesmo conjunto (com `pnpm audit --audit-level moderate`) é executado por `.github/workflows/ci.yml` em Node 22 + pnpm 12.23.0, com `prisma generate` antes do typecheck e `pnpm test:ci` para saída verbosa dos testes.
+O comando roda `typecheck`, `lint`, `test` e `build` em sequência. Para incluir a auditoria de dependências, use `corepack pnpm verify:release`. Para validar a preparação de release local, use `corepack pnpm release:check`: ele confere variáveis obrigatórias (sem exibir valores), `.dockerignore`, Dockerfiles do Compose, `docker compose config` quando o Docker existir, `prisma migrate status` contra o Postgres local e depois roda `verify:release`. O smoke HTTP é opcional via `RELEASE_SMOKE_URL` e aceita somente `localhost`/`127.0.0.1`. O mesmo conjunto de verificação (com `pnpm audit --audit-level moderate`) é executado por `.github/workflows/ci.yml` em Node 22 + pnpm 12.23.0, com `prisma generate` antes do typecheck e `pnpm test:ci` para saída verbosa dos testes.
 
 ### Etapa 2 — integridade e concorrência
 

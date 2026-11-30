@@ -1,6 +1,6 @@
 # Fase 0 — estabilização de segurança e autenticação
 
-Este documento registra as mudanças arquiteturais aplicadas na Fase 0 do roadmap de auditoria. Nenhuma tecnologia foi trocada e nenhuma funcionalidade existente foi removida. As Etapas 1 (contenção de segurança), 2 (integridade de dados e concorrência), 3 (auditoria final e release) e 4 (observabilidade) endureceram pontos descritos aqui — ver as últimas seções.
+Este documento registra as mudanças arquiteturais aplicadas na Fase 0 do roadmap de auditoria. Nenhuma tecnologia foi trocada e nenhuma funcionalidade existente foi removida. As Etapas 1 (contenção de segurança), 2 (integridade de dados e concorrência), 3 (auditoria final e release), 4 (observabilidade) e 5 (preparação de release local) endureceram pontos descritos aqui — ver as últimas seções.
 
 ## 1. Login real em produção
 
@@ -77,3 +77,10 @@ Este documento registra as mudanças arquiteturais aplicadas na Fase 0 do roadma
 - `apps/api/src/app.ts` mede cada requisição nos hooks `onRequest`/`onResponse`, gerando o span OTel `http.request` com duração, status e `bothub.request_id`. `apps/api/src/telemetry.ts` espelha eventos do motor e alertas no scrape local; rótulos de cota usam `phase` (baixa cardinalidade) em vez da mensagem completa.
 - `apps/api/test/metrics.test.ts` cobre contador/histograma HTTP, não vazamento de segredos da query string, espelhamento de `rule.finished` e classificação de alerta de cota. O endpoint foi documentado em `openapi.json` e verificado em `docs.test.ts`.
 - Nenhuma dependência, migração ou acesso a produção foi adicionado nesta etapa.
+
+## Etapa 5 — preparação de release local (atualização)
+
+- `.dockerignore` evita que segredos, histórico Git, `node_modules` e artefatos de build entrem no contexto das imagens.
+- `scripts/release-check.mjs` centraliza a checagem pré-release local: variáveis obrigatórias sem exibir valores, URLs locais, ignores, Dockerfiles do Compose, `docker compose config` (quando disponível), `prisma migrate status` e `verify:release`. O smoke HTTP opcional rejeita qualquer URL que não seja `localhost`/`127.0.0.1`.
+- Testes em `scripts/release-check.test.ts` cobrem parser de `.env`, prioridade do ambiente, chaves ausentes, ignores exigidos, Dockerfiles referenciados e recusa de URLs remotas. `release:check` foi executado com sucesso neste workspace; o Docker CLI está ausente e foi apenas avisado.
+- Nenhuma migração nova, dependência ou acesso a produção foi adicionado nesta etapa.
