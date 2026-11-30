@@ -198,8 +198,8 @@ model Run {
   events     RunEvent[]
   outbox     RunOutbox[]
 
-  @@index([botId, startedAt(sort: Desc), id(sort: Desc)])
-  @@index([ruleId, createdAt])
+  @@index([botId, queuedAt(sort: Desc), id(sort: Desc)])
+  @@index([ruleId, queuedAt])
   @@index([status, queuedAt])
 }
 
