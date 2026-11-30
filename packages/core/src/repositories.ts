@@ -2,6 +2,7 @@ import type { RunStats } from '@bothub/shared';
 import type {
   BotPatch,
   BotRecord,
+  EventPage,
   ItemRecord,
   NewBot,
   NewItem,
@@ -9,12 +10,15 @@ import type {
   NewRule,
   NewRun,
   NewRunEvent,
+  NewRunOutbox,
   NewSubscription,
   NewTarget,
   OccurrenceRecord,
+  RunOutboxRecord,
   RulePatch,
   RuleRecord,
   RunEventRecord,
+  RunPage,
   RunRecord,
   SubscriptionRecord,
   TargetPatch,
@@ -56,6 +60,7 @@ export interface TargetRepository {
 
 export interface RunRepository {
   create(input: NewRun): Promise<RunRecord>;
+  /** Transição protegida: limpa `finishedAt`/`error` e marca `startedAt`. */
   start(id: string): Promise<RunRecord>;
   finish(
     id: string,
@@ -63,7 +68,10 @@ export interface RunRepository {
     stats: RunStats,
     error?: string | null,
   ): Promise<RunRecord>;
+  /** Fecha um Run pré-criado em um caminho de skip sem execução. */
+  skip?(id: string, status: Extract<RunStatus, 'LOCKED' | 'DISABLED' | 'QUOTA_PAUSED'>, error?: string): Promise<RunRecord>;
   listByBot(botId: string, limit?: number): Promise<RunRecord[]>;
+  listByBotPage?(botId: string, options: { limit: number; cursor?: string | null }): Promise<RunPage>;
 }
 
 /** Timeline de execução. Escrita pelo worker, leitura autenticada pela API. */
@@ -71,11 +79,15 @@ export interface RunEventRepository {
   create(input: NewRunEvent): Promise<RunEventRecord>;
   listByBot(botId: string, limit?: number): Promise<RunEventRecord[]>;
   listByRun(runId: string, limit?: number): Promise<RunEventRecord[]>;
+  /** Listagem com cursor keyset `(createdAt, id)`; opcional em instalações antigas. */
+  listByBotPage?(botId: string, options: { limit: number; cursor?: string | null }): Promise<EventPage>;
 }
 
 export interface ItemRepository {
   upsert(input: NewItem): Promise<ItemRecord>;
   findByFingerprint(fingerprint: string): Promise<ItemRecord | null>;
+  findById?(id: string): Promise<ItemRecord | null>;
+  findByScope?(scopeKey: string): Promise<ItemRecord | null>;
   /** Itens com occurrence em algum target do bot, mais recentes primeiro. */
   listByBot(botId: string, limit?: number): Promise<ItemRecord[]>;
 }
@@ -83,14 +95,28 @@ export interface ItemRepository {
 export interface OccurrenceRepository {
   exists(itemId: string, targetId: string): Promise<boolean>;
   record(input: NewOccurrence): Promise<OccurrenceRecord>;
+  /** Cria `PENDING` de forma atômica; `acquired=false` significa que já existe reserva. */
+  reserve?(itemId: string, targetId: string): Promise<{ record: OccurrenceRecord; acquired: boolean }>;
+  /** Confirma o resultado final de uma reserva. */
+  complete?(input: NewOccurrence): Promise<OccurrenceRecord>;
+  listPending?(limit?: number): Promise<OccurrenceRecord[]>;
+}
+
+export interface RunOutboxRepository {
+  createPending(input: NewRunOutbox): Promise<RunOutboxRecord>;
+  listPending(limit?: number): Promise<RunOutboxRecord[]>;
+  /** Reivindica apenas se ainda estiver PENDING (CAS). */
+  claim(id: string): Promise<boolean>;
+  markPublished(id: string): Promise<void>;
+  markFailed(id: string, error: string): Promise<void>;
 }
 
 export interface SubscriptionRepository {
   create(input: NewSubscription): Promise<SubscriptionRecord>;
   findById(id: string): Promise<SubscriptionRecord | null>;
   findByToken(token: string): Promise<SubscriptionRecord | null>;
-  listByUser(userId: string): Promise<SubscriptionRecord[]>;
-  listByBot(botId: string): Promise<SubscriptionRecord[]>;
+  listByUser(userId: string, limit?: number): Promise<SubscriptionRecord[]>;
+  listByBot(botId: string, limit?: number): Promise<SubscriptionRecord[]>;
   revoke(id: string): Promise<SubscriptionRecord>;
 }
 
@@ -104,4 +130,7 @@ export interface RepositoryBundle {
   items: ItemRepository;
   occurrences: OccurrenceRepository;
   subscriptions: SubscriptionRepository;
+  outbox?: RunOutboxRepository;
+  /** Transação real no Prisma; ausente em doubles e embeds. */
+  transaction?: <T>(fn: (repositories: RepositoryBundle) => Promise<T>) => Promise<T>;
 }

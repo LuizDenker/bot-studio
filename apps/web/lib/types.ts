@@ -122,4 +122,7 @@ export const STATUS_LABELS: Record<RunStatus, string> = {
   SUCCEEDED: 'Concluído',
   PARTIAL: 'Parcial',
   FAILED: 'Falhou',
+  LOCKED: 'Travado',
+  DISABLED: 'Desativado',
+  QUOTA_PAUSED: 'Cota pausada',
 };

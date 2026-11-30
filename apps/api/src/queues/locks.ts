@@ -9,6 +9,13 @@ end
 return 0
 `;
 
+const EXTEND_SCRIPT = `
+if redis.call('get', KEYS[1]) == ARGV[1] then
+  return redis.call('pexpire', KEYS[1], ARGV[2])
+end
+return 0
+`;
+
 /** Trava distribuída com SET NX PX e liberação atômica por token. */
 export class RedisLockStore implements LockStore {
   constructor(
@@ -25,5 +32,11 @@ export class RedisLockStore implements LockStore {
 
   async release(handle: LockHandle): Promise<void> {
     await this.redis.eval(RELEASE_SCRIPT, 1, handle.key, handle.token);
+  }
+
+  /** Renova o TTL somente enquanto o token ainda pertencer a esta execução. */
+  async extend(handle: LockHandle, ttlMs: number): Promise<boolean> {
+    const result = await this.redis.eval(EXTEND_SCRIPT, 1, handle.key, handle.token, String(ttlMs));
+    return Number(result) === 1;
   }
 }

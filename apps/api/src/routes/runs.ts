@@ -1,11 +1,15 @@
 import type {
   BotRepository,
+  RepositoryBundle,
   RuleRepository,
   RunEventRepository,
+  RunOutboxRepository,
   RunRepository,
 } from '@bothub/core';
+import type { TriggerType } from '@bothub/shared';
 import type { FastifyInstance } from 'fastify';
 import { HttpError } from '../auth/errors';
+import { createRunIntent } from '../run-intent';
 import { requireSession } from './auth';
 import type { SessionRecord, SessionStore } from '../auth/stores';
 
@@ -16,7 +20,15 @@ export interface RunsRoutesOptions {
   runs: RunRepository;
   /** Ausente em instalações antigas: a timeline simplesmente aparece vazia. */
   events?: RunEventRepository;
-  enqueueManualRun: (input: { runId: string; ruleId: string }) => Promise<void>;
+  /** Presente no bundle Prisma: grava Run + evento + outbox atomicamente. */
+  transaction?: RepositoryBundle['transaction'];
+  outbox?: RunOutboxRepository;
+  enqueueManualRun: (input: {
+    runId: string;
+    ruleId: string;
+    trigger?: TriggerType;
+    outboxId?: string;
+  }) => Promise<void>;
 }
 
 interface IdParams {
@@ -24,9 +36,22 @@ interface IdParams {
   botId?: string;
 }
 
-function parseLimit(value: unknown): number {
+interface PaginationQuery {
+  limit?: string;
+  cursor?: string;
+}
+
+function parseLimit(value: unknown, fallback: number): number {
   const parsed = typeof value === 'string' ? Number(value) : Number.NaN;
-  return Number.isFinite(parsed) ? Math.max(1, Math.min(200, Math.floor(parsed))) : 200;
+  return Number.isFinite(parsed) ? Math.max(1, Math.min(200, Math.floor(parsed))) : fallback;
+}
+
+function parsePagination(query: unknown, fallback: number) {
+  const { limit, cursor } = (query ?? {}) as PaginationQuery;
+  return {
+    limit: parseLimit(limit, fallback),
+    cursor: typeof cursor === 'string' && cursor ? cursor : null,
+  };
 }
 
 export async function runsRoutes(app: FastifyInstance, options: RunsRoutesOptions): Promise<void> {
@@ -37,19 +62,27 @@ export async function runsRoutes(app: FastifyInstance, options: RunsRoutesOption
     const bot = await options.bots.findById(botId);
     if (!bot || bot.userId !== session.userId) throw new HttpError(403, 'Bot não pertence ao usuário');
 
-    const run = await options.runs.create({ botId: bot.id, ruleId: rule.id, trigger: 'MANUAL' });
-    if (options.events) {
-      await options.events.create({
+    const run = await createRunIntent(
+      {
         botId: bot.id,
-        runId: run.id,
         ruleId: rule.id,
-        kind: 'rule.queued',
-        tone: 'info',
-        message: 'Execução enfileirada pelo painel',
-        details: { trigger: 'MANUAL' },
-      });
-    }
-    await options.enqueueManualRun({ runId: run.id, ruleId: rule.id });
+        trigger: 'MANUAL',
+        event: {
+          kind: 'rule.queued',
+          tone: 'info',
+          message: 'Execução enfileirada pelo painel',
+          details: { trigger: 'MANUAL' },
+        },
+      },
+      {
+        runs: options.runs,
+        events: options.events,
+        transaction: options.transaction,
+        outbox: options.outbox,
+        enqueue: ({ runId, ruleId, trigger, outboxId }) =>
+          options.enqueueManualRun({ runId, ruleId, trigger, outboxId }),
+      },
+    );
     return { runId: run.id, status: 'QUEUED' as const };
   }
 
@@ -84,7 +117,15 @@ export async function runsRoutes(app: FastifyInstance, options: RunsRoutesOption
     if (!botId) throw new HttpError(400, 'botId obrigatório');
     const bot = await options.bots.findById(botId);
     if (!bot || bot.userId !== session.userId) throw new HttpError(403, 'Bot não pertence ao usuário');
-    return { runs: await options.runs.listByBot(botId, 50) };
+    const pagination = parsePagination(request.query, 50);
+    const page = options.runs.listByBotPage
+      ? await options.runs.listByBotPage(botId, pagination)
+      : {
+          runs: await options.runs.listByBot(botId, pagination.limit),
+          nextCursor: null,
+          hasMore: false,
+        };
+    return page;
   });
 
   app.get('/bots/:botId/events', async (request) => {
@@ -93,7 +134,14 @@ export async function runsRoutes(app: FastifyInstance, options: RunsRoutesOption
     if (!botId) throw new HttpError(400, 'botId obrigatório');
     const bot = await options.bots.findById(botId);
     if (!bot || bot.userId !== session.userId) throw new HttpError(403, 'Bot não pertence ao usuário');
-    const { limit } = request.query as { limit?: string };
-    return { events: options.events ? await options.events.listByBot(botId, parseLimit(limit)) : [] };
+    const pagination = parsePagination(request.query, 200);
+    if (options.events?.listByBotPage) {
+      return options.events.listByBotPage(botId, pagination);
+    }
+    return {
+      events: options.events ? await options.events.listByBot(botId, pagination.limit) : [],
+      nextCursor: null,
+      hasMore: false,
+    };
   });
 }

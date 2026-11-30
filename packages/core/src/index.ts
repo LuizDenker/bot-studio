@@ -40,6 +40,15 @@ export type {
 } from './engine';
 
 export {
+  DEFAULT_PENDING_STALE_MS,
+  reconcilePendingOccurrences,
+} from './reconciliation';
+export type {
+  ReconciliationDeps,
+  ReconciliationResult,
+} from './reconciliation';
+
+export {
   BotService,
   RunService,
   SubscriptionService,
@@ -64,8 +73,14 @@ export type {
   NewRule,
   NewRun,
   NewRunEvent,
+  NewRunOutbox,
   NewTarget,
   OccurrenceRecord,
+  OccurrenceStatus,
+  EventCursor,
+  EventPage,
+  RunOutboxRecord,
+  RunPage,
   RuleRecord,
   RunEventRecord,
   RunRecord,
@@ -82,6 +97,7 @@ export type {
   OccurrenceRepository,
   RepositoryBundle,
   RunEventRepository,
+  RunOutboxRepository,
   RunRepository,
   RuleRepository,
   SubscriptionRepository,

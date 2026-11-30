@@ -3,7 +3,9 @@ import type {
   BotService,
   ItemRepository,
   RuleRepository,
+  RepositoryBundle,
   RunEventRepository,
+  RunOutboxRepository,
   RunRepository,
   SubscriptionRepository,
   TargetRepository,
@@ -44,11 +46,18 @@ export interface AppOptions {
   subscriptions?: SubscriptionRepository;
   targets?: TargetRepository;
   botService?: BotService;
+  /** Transação do bundle Prisma: Run + evento + outbox entram juntos. */
+  transaction?: RepositoryBundle['transaction'];
+  outbox?: RunOutboxRepository;
   enqueueManualRun?: (input: {
     runId: string;
     ruleId: string;
     trigger?: TriggerType;
+    /** Usado como jobId determinístico pelo publicador da outbox. */
+    outboxId?: string;
   }) => Promise<void>;
+  /** TTL do `Cache-Control` dos feeds; útil em desenvolvimento local. */
+  cacheMaxAge?: number;
   webhookSecret?: string;
   webhookRequireJti?: boolean;
   webhookReplayGuard?: WebhookReplayGuard;

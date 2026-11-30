@@ -32,9 +32,12 @@ const jobOptions = (): JobsOptions => ({
 /** Enfileira uma execução manual com id determinístico (evita duplo disparo). */
 export async function enqueueManualRun(
   queue: RuleQueue,
-  input: { ruleId: string; runId?: string; trigger?: TriggerType; at?: Date },
+  input: { ruleId: string; runId?: string; trigger?: TriggerType; at?: Date; outboxId?: string },
 ): Promise<void> {
   const at = input.at ?? new Date();
+  const jobId = input.outboxId
+    ? `outbox-${input.outboxId}`
+    : `manual-${input.ruleId}-${at.getTime()}${input.runId ? `-${input.runId}` : ''}`;
   await queue.add(
     RUN_RULE_JOB,
     {
@@ -46,7 +49,7 @@ export async function enqueueManualRun(
     {
       ...jobOptions(),
       // BullMQ não aceita ':' em jobId customizado.
-      jobId: `manual-${input.ruleId}-${at.getTime()}${input.runId ? `-${input.runId}` : ''}`,
+      jobId,
     },
   );
 }

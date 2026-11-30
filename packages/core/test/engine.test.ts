@@ -115,8 +115,11 @@ describe('runRule', () => {
     const result = await runRule(
       { ruleId, runId: run.id, trigger: 'MANUAL' },
       deps({
-        onEvent: async (event, detail) => {
+        onEvent: async (event, detail, options) => {
           seen.push(event);
+          // O motor já persiste o evento final na transação; `persist: false`
+          // evita duplicá-lo quando o observador também é writer.
+          if (options?.persist === false) return;
           await repos.events.create({
             botId,
             runId: typeof detail.runId === 'string' ? detail.runId : null,
@@ -164,7 +167,10 @@ describe('runRule', () => {
     const result = await runRule({ ruleId }, deps({ locks }));
 
     expect(result).toMatchObject({ skipped: 'LOCKED' });
-    expect(await repos.runs.listByBot(botId)).toEqual([]);
+    // Contenção agora é observável: um Run LOCKED é persistido para a timeline.
+    expect(await repos.runs.listByBot(botId)).toMatchObject([
+      { status: 'LOCKED', error: 'Regra já em execução' },
+    ]);
   });
 
   it('finaliza como FAILED quando a regra salva é inválida (sem retry)', async () => {
@@ -209,6 +215,7 @@ describe('runRule', () => {
                 {
                   id: 'target-yt',
                   botId,
+                  ownerUserId: 'user-1',
                   kind: 'YOUTUBE_PLAYLIST' as const,
                   name: 'Playlist',
                   config: { title: 'Teste' },
@@ -244,12 +251,16 @@ describe('runRule', () => {
         return runsRepo.finish(id, status, stats, error);
       },
     };
+    const repositories: RepositoryBundle = { ...repos, runs };
+    // A finalização roda dentro de `transaction`; sem este override o bundle
+    // original bypassaria o repositório instrumentado.
+    repositories.transaction = async (fn) => fn(repositories);
 
     await expect(
       runRule(
         { ruleId },
         deps({
-          repositories: { ...repos, runs },
+          repositories,
           providers: {
             'youtube.search': asDiscoveryProvider({
               id: 'YOUTUBE' as const,
@@ -266,7 +277,7 @@ describe('runRule', () => {
     expect((await repos.runs.listByBot(botId))[0]?.error).toBe('descoberta: upstream 503');
   });
 
-  it('marca PARTIAL quando um destino falha sem gravar occurrence', async () => {
+  it('marca PARTIAL e reserva occurrence PENDING quando um destino falha', async () => {
     let calls = 0;
     const result = await runRule(
       { ruleId },
@@ -291,6 +302,7 @@ describe('runRule', () => {
         },
       }),
     );
-    expect(retry.stats).toMatchObject({ added: 1, skipped: 1, failed: 0 });
+    // A reserva PENDING não é reenviada: a reconciliação decide o desfecho.
+    expect(retry.stats).toMatchObject({ added: 0, skipped: 2, failed: 0 });
   });
 });

@@ -81,7 +81,13 @@ export async function buildApp(options: AppOptions = {}) {
     credentials: true,
   });
   await app.register(cookie, { secret: env.sessionSecret });
-  await app.register(rateLimit, { max: 100, timeWindow: '1 minute' });
+  await app.register(rateLimit, {
+    max: 100,
+    timeWindow: '1 minute',
+    ...(options.redis
+      ? { redis: options.redis, keyGenerator: (request: FastifyRequest) => request.ip }
+      : {}),
+  });
 
   await app.register(swagger, {
     mode: 'static',
@@ -135,6 +141,7 @@ export async function buildApp(options: AppOptions = {}) {
           rules: options.rules,
           targets: options.targets,
           runs: options.runs,
+          ...(options.transaction ? { transaction: options.transaction } : {}),
         })
       : undefined);
 
@@ -157,6 +164,8 @@ export async function buildApp(options: AppOptions = {}) {
       rules: options.rules,
       runs: options.runs,
       events: options.events,
+      transaction: options.transaction,
+      outbox: options.outbox,
       enqueueManualRun: options.enqueueManualRun,
     });
     await app.register(webhookRoutes, {
@@ -164,11 +173,13 @@ export async function buildApp(options: AppOptions = {}) {
       rules: options.rules,
       runs: options.runs,
       events: options.events,
+      transaction: options.transaction,
+      outbox: options.outbox,
       secret: options.webhookSecret ?? env.webhookSecret,
       requireJti: options.webhookRequireJti ?? nodeEnv === 'production',
       replayGuard: webhookReplayGuard,
-      enqueueWebhookRun: ({ runId, ruleId }) =>
-        options.enqueueManualRun!({ runId, ruleId, trigger: 'WEBHOOK' }),
+      enqueueWebhookRun: ({ runId, ruleId, trigger = 'WEBHOOK', outboxId }) =>
+        options.enqueueManualRun!({ runId, ruleId, trigger, outboxId }),
     });
   }
 
@@ -187,6 +198,7 @@ export async function buildApp(options: AppOptions = {}) {
       items: options.items,
       bots: options.bots,
       publicBaseUrl: options.publicBaseUrl ?? env.publicBaseUrl,
+      cacheMaxAge: options.cacheMaxAge ?? env.feedCacheMaxAge,
     });
   }
 

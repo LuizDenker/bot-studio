@@ -1,6 +1,6 @@
 # Fase 0 — estabilização de segurança e autenticação
 
-Este documento registra as mudanças arquiteturais aplicadas na Fase 0 do roadmap de auditoria. Nenhuma tecnologia foi trocada e nenhuma funcionalidade existente foi removida. A Etapa 1 (contenção de segurança) endureceu pontos descritos aqui — ver a última seção.
+Este documento registra as mudanças arquiteturais aplicadas na Fase 0 do roadmap de auditoria. Nenhuma tecnologia foi trocada e nenhuma funcionalidade existente foi removida. As Etapas 1 (contenção de segurança) e 2 (integridade de dados e concorrência) endureceram pontos descritos aqui — ver as últimas seções.
 
 ## 1. Login real em produção
 
@@ -39,7 +39,7 @@ Este documento registra as mudanças arquiteturais aplicadas na Fase 0 do roadma
 
 ## Verificação
 
-`corepack pnpm verify` (typecheck + lint + test + build) passou: 158 testes aprovados, 2 pulados (testes de integração Redis), 0 erros de lint e build de todas as aplicações concluído. Após a Etapa 1: 176 aprovados, 2 pulados. Com os stores Redis compartilhados: 180 aprovados, 4 pulados (integração Redis).
+`corepack pnpm verify` (typecheck + lint + test + build) passou: 158 testes aprovados, 2 pulados (testes de integração Redis), 0 erros de lint e build de todas as aplicações concluído. Após a Etapa 1: 176 aprovados, 2 pulados. Com os stores Redis compartilhados: 180 aprovados, 4 pulados. Após a Etapa 2: **189 aprovados, 9 pulados** (os 4 testes Redis já existentes, mais 1 novo teste Redis e 4 novos testes Prisma, todos opt-in; `VERIFY_EXIT=0`). Separadamente, com `DATABASE_URL`/`REDIS_URL` e `RUN_INTEGRATION_TESTS=1`, os testes de integração locais passaram 9/9.
 
 ## Etapa 1 — contenção de segurança (atualização)
 
@@ -52,3 +52,14 @@ Este documento registra as mudanças arquiteturais aplicadas na Fase 0 do roadma
 - `/health/ready` devolve apenas `dependência indisponível`; o erro real segue no log interno do servidor.
 
 - Nonce OAuth e `jti` de webhook passaram a usar stores Redis compartilhados (`RedisOAuthNonceStore` e `RedisWebhookReplayGuard`) no entrypoint de produção: `SET NX PX` e `GETDEL` garantem uso único entre instâncias. `buildApp` aceita `redis` nas opções e injeta esses stores automaticamente; sem Redis, mantém o fallback em memória apenas para testes/embeds. Se o Redis estiver indisponível em produção, login e webhooks falham fechados, sem aceitar nonce/`jti` por processo.
+
+## Etapa 2 — integridade de dados e concorrência (atualização)
+
+- Migrações aplicadas **apenas no banco local** `localhost:5432/bothub`: `20261129233000_integridade_concorrencia` (adições/backfills) e `20261130003000_run_started_at_without_default` (remove o `DEFAULT now()` de `Run.startedAt`). Nenhuma linha foi removida e nenhum acesso a produção foi feito.
+- `Target.ownerUserId` é a coluna canônica do dono, replicada em `config.ownerUserId`; `addTarget`, `clonePreset` e seed gravam a partir da sessão. A validação em `botsRoutes` cobre `accountId` tanto no topo do payload quanto em `config`, inclusive em targets aninhados do clone.
+- `Item.scopeKey = ownerUserId:fingerprint` substitui o fingerprint global como chave de dedupe, preservando o valor antigo nos registros legados. O `RunService.addItem()` aceita o dono; execuções de regras usam o dono do bot/target.
+- `Run` passou a distinguir `queuedAt` de `startedAt` e aceita os status `LOCKED`, `DISABLED` e `QUOTA_PAUSED` além de `QUEUED`, `RUNNING`, `SUCCEEDED`, `PARTIAL` e `FAILED`. Transições inválidas são ignoradas nos repositórios Prisma e rejeitadas no double em memória.
+- Cada execução reserva a `ItemOccurrence` como `PENDING` com `INSERT ... ON CONFLICT DO NOTHING` antes de chamar o adaptador; apenas a reserva vencedora aplica o efeito externo e faz a transição para `ADDED`/`SKIPPED`/`FAILED`. A trava Redis é renovada por token (`extend` com Lua CAS + `PEXPIRE`) durante execuções longas.
+- `Run + RunEvent + RunOutbox` são gravados em uma única transação Prisma antes do `enqueue`. Se o enqueue falhar, a intenção permanece `PENDING` para republicação; se a transação falhar, nada é gravado. O `jobId` do BullMQ é o `outboxId`, tornando o disparo idempotente.
+- `reconcilePendingOccurrences()` investiga apenas reservas órfãs e **nunca reenvia** efeitos de resultado indeterminado: confirma somente quando `TargetAdapter.check()` prova que o efeito existe; caso contrário marca `FAILED` para intervenção humana. A varredura roda no worker com intervalo configurável.
+- Rate limit HTTP usa o store Redis compartilhado quando injetado, mantendo fallback em memória somente em testes/embeds. Feeds/OPML e listagem de assinaturas passaram a ter limites explícitos; runs/events usam paginação por cursor (`limit` + `cursor`, `nextCursor`, `hasMore`).

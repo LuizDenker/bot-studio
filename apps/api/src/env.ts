@@ -33,6 +33,13 @@ export function readEnv(source: EnvSource = process.env) {
     ),
     workerConcurrency: positiveInt(source.WORKER_CONCURRENCY, 5),
     lockTtlMs: positiveInt(source.RULE_LOCK_TTL_MS, 10 * 60 * 1000),
+    lockRenewIntervalMs: positiveInt(
+      source.RULE_LOCK_RENEW_INTERVAL_MS,
+      Math.floor(positiveInt(source.RULE_LOCK_TTL_MS, 10 * 60 * 1000) / 3),
+    ),
+    outboxPublisherIntervalMs: positiveInt(source.OUTBOX_PUBLISHER_INTERVAL_MS, 2_000),
+    feedCacheMaxAge: positiveInt(source.FEED_CACHE_MAX_AGE, 300),
+    pendingReconciliationIntervalMs: positiveInt(source.PENDING_RECONCILIATION_INTERVAL_MS, 60_000),
     publicBaseUrl: withDefault(source.PUBLIC_BASE_URL, 'http://localhost:3000'),
     /** Opt-in explícito para a rota de sessão de desenvolvimento. */
     devSessionEnabled: source.DEV_SESSION_ENABLED?.trim().toLowerCase() === 'true',

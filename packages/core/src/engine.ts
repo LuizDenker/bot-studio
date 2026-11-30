@@ -4,8 +4,10 @@ import { NotFoundError, ValidationError } from './errors';
 import type { DiscoveryContext, Provider } from './providers';
 import { parseRuleInput } from './rules';
 import type {
+  BotRepository,
   ItemRepository,
   OccurrenceRepository,
+  RunEventRepository,
   RunRepository,
   RuleRepository,
   TargetRepository,
@@ -32,6 +34,8 @@ export interface LockHandle {
 export interface LockStore {
   acquire(key: string, ttlMs: number): Promise<LockHandle | null>;
   release(handle: LockHandle): Promise<void>;
+  /** Renovação segura por token; opcional para compatibilidade com stores antigos. */
+  extend?(handle: LockHandle, ttlMs: number): Promise<boolean>;
 }
 
 /** Lock em memória para desenvolvimento e testes (sem Redis). */
@@ -49,6 +53,13 @@ export class MemoryLockStore implements LockStore {
   async release(handle: LockHandle): Promise<void> {
     const entry = this.entries.get(handle.key);
     if (entry?.token === handle.token) this.entries.delete(handle.key);
+  }
+
+  async extend(handle: LockHandle, ttlMs: number): Promise<boolean> {
+    const entry = this.entries.get(handle.key);
+    if (!entry || entry.token !== handle.token) return false;
+    entry.expiresAt = Date.now() + ttlMs;
+    return true;
   }
 }
 
@@ -113,6 +124,9 @@ export interface EngineRepositories {
   runs: RunRepository;
   items: ItemRepository;
   occurrences: OccurrenceRepository;
+  /** Presentes quando o bundle completo é injetado (Prisma/API). */
+  bots?: BotRepository;
+  events?: RunEventRepository;
 }
 
 export const DEFAULT_LOCK_TTL_MS = 10 * 60 * 1000;
@@ -124,9 +138,18 @@ export interface EngineDeps {
   locks: LockStore;
   quota: QuotaBudget;
   lockTtlMs?: number;
+  /** Heartbeat da trava; habilitado pelo worker em produção. */
+  lockRenewIntervalMs?: number;
   now?: () => Date;
-  /** Pode ser assíncrono: o worker grava cada evento antes de concluir o job. */
-  onEvent?: (event: string, detail: Record<string, unknown>) => void | Promise<void>;
+  /**
+   * Pode ser assíncrono: o worker grava cada evento antes de concluir o job.
+   * `persist: false` indica que o evento já será gravado na transação final.
+   */
+  onEvent?: (
+    event: string,
+    detail: Record<string, unknown>,
+    options?: { persist?: boolean },
+  ) => void | Promise<void>;
 }
 
 export interface RunRuleInput {
@@ -168,6 +191,109 @@ function toNewItem(item: CanonicalItem): NewItem {
   };
 }
 
+function startLockRenewal(
+  deps: EngineDeps,
+  handle: LockHandle,
+  ttlMs: number,
+): NodeJS.Timeout | number | null {
+  const intervalMs = deps.lockRenewIntervalMs;
+  if (!intervalMs || !deps.locks.extend) return null;
+  const timer = setInterval(() => {
+    void deps.locks.extend!(handle, ttlMs).catch(() => {
+      // Se a renovação falhar, a próxima execução respeita o TTL original.
+    });
+  }, intervalMs);
+  if (typeof timer !== 'number') timer.unref?.();
+  return timer;
+}
+
+async function emit(
+  deps: EngineDeps,
+  event: string,
+  detail: Record<string, unknown>,
+  persist = true,
+): Promise<void> {
+  await deps.onEvent?.(event, detail, { persist });
+}
+
+async function finishSkippedRun(
+  deps: EngineDeps,
+  input: RunRuleInput,
+  status: 'LOCKED' | 'DISABLED' | 'QUOTA_PAUSED',
+  reason: string,
+): Promise<string | undefined> {
+  const { runs, rules } = deps.repositories;
+  let runId = input.runId;
+  if (!runId) {
+    const rule = await rules.findById(input.ruleId);
+    if (!rule) return undefined;
+    const created = await runs.create({
+      botId: rule.botId,
+      ruleId: rule.id,
+      trigger: input.trigger ?? 'MANUAL',
+    });
+    runId = created.id;
+  }
+  if (runs.skip) await runs.skip(runId, status, reason);
+  else await runs.finish(runId, 'FAILED', emptyStats(), reason);
+  return runId;
+}
+
+async function finalizeRun(
+  deps: EngineDeps,
+  options: {
+    run: RunRecord;
+    ruleId: string;
+    status: RunStatus;
+    stats: ReturnType<typeof emptyStats>;
+    error?: string | null;
+    scheduledAt: Date;
+    details: Record<string, unknown>;
+    eventKind?: string;
+    eventMessage: string;
+  },
+): Promise<void> {
+  const {
+    run,
+    ruleId,
+    status,
+    stats,
+    error = null,
+    scheduledAt,
+    details,
+    eventKind = 'rule.finished',
+    eventMessage,
+  } = options;
+  const repos = deps.repositories;
+  const commit = async (target: EngineRepositories): Promise<void> => {
+    await target.runs.finish(run.id, status, stats, error);
+    if (target.events) {
+      const existing = await target.events.listByRun(run.id, 200);
+      if (!existing.some((entry) => entry.kind === eventKind)) {
+        const tone = status === 'SUCCEEDED' ? 'success' : status === 'FAILED' ? 'error' : 'warning';
+        await target.events.create({
+          botId: run.botId,
+          runId: run.id,
+          ruleId,
+          kind: eventKind,
+          tone,
+          message: eventMessage,
+          details,
+        });
+      }
+    }
+    if (status === 'SUCCEEDED') await target.rules.updateLastRun(ruleId, scheduledAt);
+  };
+
+  const transaction = (
+    repos as EngineRepositories & {
+      transaction?: <T>(fn: (repositories: EngineRepositories) => Promise<T>) => Promise<T>;
+    }
+  ).transaction;
+  if (transaction) await transaction(commit);
+  else await commit(repos);
+}
+
 /**
  * Executa uma regra: valida o JSON salvo, descobre itens, persiste `Item`,
  * aplica os adaptadores respeitando occurrences e finaliza o `Run`.
@@ -178,45 +304,56 @@ function toNewItem(item: CanonicalItem): NewItem {
 export async function runRule(input: RunRuleInput, deps: EngineDeps): Promise<RunRuleResult> {
   const now = deps.now ?? (() => new Date());
   const scheduledAt = input.scheduledAt ?? now();
-  const lock = await deps.locks.acquire(`rule:${input.ruleId}`, deps.lockTtlMs ?? DEFAULT_LOCK_TTL_MS);
+  const lockTtlMs = deps.lockTtlMs ?? DEFAULT_LOCK_TTL_MS;
+  const lock = await deps.locks.acquire(`rule:${input.ruleId}`, lockTtlMs);
   if (!lock) {
-    await deps.onEvent?.('rule.locked', {
+    const runId = await finishSkippedRun(deps, input, 'LOCKED', 'Regra já em execução');
+    await emit(deps, 'rule.locked', {
       ruleId: input.ruleId,
-      ...(input.runId ? { runId: input.runId } : {}),
+      ...(runId ? { runId } : {}),
       trigger: input.trigger ?? 'MANUAL',
     });
-    return { skipped: 'LOCKED' };
+    return { skipped: 'LOCKED', runId };
   }
 
   const { rules, targets, runs, items, occurrences } = deps.repositories;
   let run: RunRecord | undefined;
+  let renewalTimer: NodeJS.Timeout | number | null = null;
   const stats = emptyStats();
   const errors: string[] = [];
   let finalized = false;
   let failureReported = false;
 
   try {
+    renewalTimer = startLockRenewal(deps, lock, lockTtlMs);
     const pausedUntil = await deps.quota.isPaused?.();
     if (pausedUntil && pausedUntil.getTime() > now().getTime()) {
-      await deps.onEvent?.('rule.skipped', {
+      const runId = await finishSkippedRun(
+        deps,
+        input,
+        'QUOTA_PAUSED',
+        `Cota pausada até ${pausedUntil.toISOString()}`,
+      );
+      await emit(deps, 'rule.skipped', {
         ruleId: input.ruleId,
-        ...(input.runId ? { runId: input.runId } : {}),
+        ...(runId ? { runId } : {}),
         reason: 'QUOTA_PAUSED',
         pausedUntil: pausedUntil.toISOString(),
       });
-      return { skipped: 'QUOTA_PAUSED', pausedUntil };
+      return { skipped: 'QUOTA_PAUSED', pausedUntil, runId };
     }
 
     const rule = await rules.findById(input.ruleId);
     if (!rule) throw new NotFoundError('Regra não encontrada');
     if (!rule.enabled) {
-      await deps.onEvent?.('rule.skipped', {
+      const runId = await finishSkippedRun(deps, input, 'DISABLED', 'Regra desativada');
+      await emit(deps, 'rule.skipped', {
         ruleId: rule.id,
         botId: rule.botId,
-        ...(input.runId ? { runId: input.runId } : {}),
+        ...(runId ? { runId } : {}),
         reason: 'DISABLED',
       });
-      return { skipped: 'DISABLED' };
+      return { skipped: 'DISABLED', runId };
     }
 
     run = input.runId
@@ -231,7 +368,7 @@ export async function runRule(input: RunRuleInput, deps: EngineDeps): Promise<Ru
           ).id,
         );
 
-    await deps.onEvent?.('rule.started', {
+    await emit(deps, 'rule.started', {
       ruleId: rule.id,
       runId: run.id,
       botId: rule.botId,
@@ -266,19 +403,30 @@ export async function runRule(input: RunRuleInput, deps: EngineDeps): Promise<Ru
       finalized = true;
       failureReported = true;
       if (error instanceof QuotaExceededError) await deps.quota.pauseUntil?.(error.resetAt);
-      await runs.finish(run.id, 'FAILED', stats, errors.join('; '));
-      await deps.onEvent?.('rule.failed', {
+      const details = {
         ruleId: rule.id,
         runId: run.id,
         botId: rule.botId,
         error: errorMessage(error),
         phase: 'discovery',
+      };
+      await finalizeRun(deps, {
+        run,
+        ruleId: rule.id,
+        status: 'FAILED',
+        stats,
+        error: errors.join('; '),
+        scheduledAt,
+        details,
+        eventKind: 'rule.failed',
+        eventMessage: `Falha: ${errorMessage(error)}`,
       });
+      await emit(deps, 'rule.failed', details, false);
       if (isRetryable(error)) throw error;
       return { status: 'FAILED', runId: run.id, stats };
     }
 
-    await deps.onEvent?.('rule.discovered', {
+    await emit(deps, 'rule.discovered', {
       ruleId: rule.id,
       runId: run.id,
       botId: rule.botId,
@@ -286,15 +434,19 @@ export async function runRule(input: RunRuleInput, deps: EngineDeps): Promise<Ru
       errors: errors.length,
     });
 
+    const bot = deps.repositories.bots ? await deps.repositories.bots.findById(rule.botId) : null;
+    const ownerScope = bot?.userId;
     const persisted: Array<{ item: CanonicalItem; record: ItemRecord }> = [];
     const seen = new Set<string>();
     for (const item of discovered) {
       if (seen.has(item.fingerprint)) continue;
       seen.add(item.fingerprint);
-      persisted.push({ item, record: await items.upsert(toNewItem(item)) });
+      const input = toNewItem(item);
+      if (ownerScope) input.scopeKey = `${ownerScope}:${item.fingerprint}`;
+      persisted.push({ item, record: await items.upsert(input) });
     }
     stats.found = persisted.length;
-    await deps.onEvent?.('rule.persisted', {
+    await emit(deps, 'rule.persisted', {
       ruleId: rule.id,
       runId: run.id,
       botId: rule.botId,
@@ -309,7 +461,7 @@ export async function runRule(input: RunRuleInput, deps: EngineDeps): Promise<Ru
         errors.push(`adapter ausente: ${target.kind}`);
         stats.failed += persisted.length;
         targetStats.failed += persisted.length;
-        await deps.onEvent?.('rule.target', {
+        await emit(deps, 'rule.target', {
           ruleId: rule.id,
           runId: run.id,
           botId: rule.botId,
@@ -321,7 +473,12 @@ export async function runRule(input: RunRuleInput, deps: EngineDeps): Promise<Ru
 
       const adapterConfig = { ...target.config, accountId: target.accountId };
       for (const { item, record } of persisted) {
-        if (await occurrences.exists(record.id, target.id)) {
+        // Reserva PENDING antes de qualquer efeito externo: contribuições concorrentes
+        // recebem acquired=false e não chamam o adapter duas vezes.
+        const reservation = occurrences.reserve
+          ? await occurrences.reserve(record.id, target.id)
+          : { record: null, acquired: !(await occurrences.exists(record.id, target.id)) };
+        if (!reservation.acquired) {
           stats.skipped += 1;
           targetStats.skipped += 1;
           continue;
@@ -329,7 +486,8 @@ export async function runRule(input: RunRuleInput, deps: EngineDeps): Promise<Ru
         try {
           await consume(adapter.quotaCost ?? 0);
           const result = await adapter.add(item, adapterConfig);
-          await occurrences.record({
+          const confirm = occurrences.complete ?? occurrences.record;
+          await confirm({
             itemId: record.id,
             targetId: target.id,
             status: result.status,
@@ -347,8 +505,9 @@ export async function runRule(input: RunRuleInput, deps: EngineDeps): Promise<Ru
             targetStats.failed += 1;
           }
         } catch (error) {
-          // Sem occurrence: uma nova tentativa pode adicionar o item depois.
-          errors.push(`${target.kind}: ${errorMessage(error)}`);
+          // A reserva permanece PENDING: a reconciliação decide se o efeito externo
+          // aconteceu, evitando reenvio cego que duplicaria a entrega.
+          errors.push(`${target.kind}: ${errorMessage(error)} (occurrence pendente)`);
           stats.failed += 1;
           targetStats.failed += 1;
         }
@@ -362,7 +521,7 @@ export async function runRule(input: RunRuleInput, deps: EngineDeps): Promise<Ru
         targetStats.failed += 1;
       }
 
-      await deps.onEvent?.('rule.target', {
+      await emit(deps, 'rule.target', {
         ruleId: rule.id,
         runId: run.id,
         botId: rule.botId,
@@ -373,26 +532,53 @@ export async function runRule(input: RunRuleInput, deps: EngineDeps): Promise<Ru
 
     const status: RunStatus = errors.length > 0 || stats.failed > 0 ? 'PARTIAL' : 'SUCCEEDED';
     finalized = true;
-    await runs.finish(run.id, status, stats, errors.length > 0 ? errors.join('; ') : null);
-    if (status === 'SUCCEEDED') await rules.updateLastRun(rule.id, scheduledAt);
-    await deps.onEvent?.('rule.finished', {
+    const details = {
       ruleId: rule.id,
       runId: run.id,
       botId: rule.botId,
       status,
       ...stats,
       errors: errors.length,
+    };
+    await finalizeRun(deps, {
+      run,
+      ruleId: rule.id,
+      status,
+      stats,
+      error: errors.length > 0 ? errors.join('; ') : null,
+      scheduledAt,
+      details,
+      eventMessage: `Execução finalizada: ${status}`,
     });
+    await emit(deps, 'rule.finished', details, false);
 
     return { status, runId: run.id, stats };
   } catch (error) {
     if (run && !finalized) {
-      await runs.finish(run.id, 'FAILED', stats, errorMessage(error));
+      finalized = true;
+      const details = {
+        ruleId: run.ruleId ?? input.ruleId,
+        runId: run.id,
+        ...(run.botId ? { botId: run.botId } : {}),
+        error: errorMessage(error),
+        phase: 'engine',
+      };
+      await finalizeRun(deps, {
+        run,
+        ruleId: run.ruleId ?? input.ruleId,
+        status: 'FAILED',
+        stats,
+        error: errorMessage(error),
+        scheduledAt,
+        details,
+        eventKind: 'rule.failed',
+        eventMessage: `Falha: ${errorMessage(error)}`,
+      });
+      if (!failureReported) await emit(deps, 'rule.failed', details, false);
     }
-    if (!failureReported) {
-      await deps.onEvent?.('rule.failed', {
+    if (!failureReported && !run) {
+      await emit(deps, 'rule.failed', {
         ruleId: input.ruleId,
-        ...(run ? { runId: run.id, botId: run.botId } : {}),
         error: errorMessage(error),
         phase: 'engine',
       });
@@ -400,6 +586,7 @@ export async function runRule(input: RunRuleInput, deps: EngineDeps): Promise<Ru
     if (isRetryable(error)) throw error;
     return { status: 'FAILED', runId: run?.id, stats };
   } finally {
+    if (renewalTimer !== null) clearInterval(renewalTimer as NodeJS.Timeout);
     await deps.locks.release(lock);
   }
 }

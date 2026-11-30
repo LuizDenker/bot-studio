@@ -72,6 +72,7 @@ const runsRepo: RunRepository = {
       status: 'QUEUED',
       stats: { found: 0, added: 0, skipped: 0, failed: 0, quotaUsed: 0 },
       error: null,
+      queuedAt: new Date(),
       startedAt: new Date(),
       finishedAt: null,
     };
@@ -198,7 +199,11 @@ describe('rotas de execução', () => {
 
     expect(response.statusCode).toBe(202);
     expect(response.json()).toMatchObject({ status: 'QUEUED', runId: 'run_1' });
-    expect(enqueue).toHaveBeenCalledWith({ runId: 'run_1', ruleId: 'rule-1' });
+    expect(enqueue).toHaveBeenCalledWith({
+      runId: 'run_1',
+      ruleId: 'rule-1',
+      trigger: 'MANUAL',
+    });
     expect(runs.get('run_1')).toMatchObject({
       status: 'QUEUED',
       trigger: 'MANUAL',

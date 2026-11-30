@@ -37,6 +37,20 @@ describe.skipIf(!url)('Redis (integração)', () => {
     await store.release(again!);
   });
 
+  it('renova a trava somente com o token do dono', async () => {
+    const store = new RedisLockStore(redis, 'bothub:test:lock');
+    const key = 'rule:integration-renew';
+    await redis.del(`bothub:test:lock:${key}`);
+
+    const handle = await store.acquire(key, 10_000);
+    expect(handle).not.toBeNull();
+    expect(await store.extend(handle!, 10_000)).toBe(true);
+    expect(await store.extend({ key: handle!.key, token: 'intruso' }, 10_000)).toBe(false);
+
+    await store.release(handle!);
+    expect(await store.extend(handle!, 10_000)).toBe(false);
+  });
+
   it('consome cota atomicamente e pausa quando estoura', async () => {
     await redis.del('bothub:test:quota:2026-11-27');
     await redis.del('bothub:test:quota:paused');

@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import { assertProductionEnv } from './env';
-import { createBotWorker, createRuntime, syncSchedules } from './runtime';
+import { createBotWorker, createRuntime, startBackgroundJobs, syncSchedules } from './runtime';
 import { initTelemetry, shutdownTelemetry } from './telemetry';
 
 assertProductionEnv();
@@ -8,6 +8,7 @@ initTelemetry();
 
 const runtime = createRuntime();
 const worker = createBotWorker(runtime);
+const stopBackgroundJobs = startBackgroundJobs(runtime);
 
 worker.on('completed', (job) => {
   console.log(JSON.stringify({ event: 'job.completed', jobId: job.id, name: job.name }));
@@ -25,6 +26,7 @@ try {
 }
 
 async function shutdown(): Promise<void> {
+  stopBackgroundJobs();
   await worker.close();
   await runtime.redis.quit();
   await shutdownTelemetry();

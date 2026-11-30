@@ -452,6 +452,7 @@
           "ruleId",
           "status",
           "trigger",
+          "queuedAt",
           "startedAt",
           "finishedAt",
           "stats",
@@ -463,21 +464,33 @@
           "ruleId": { "type": ["string", "null"] },
           "status": {
             "type": "string",
-            "enum": ["QUEUED", "RUNNING", "SUCCEEDED", "PARTIAL", "FAILED"]
+            "enum": [
+              "QUEUED",
+              "RUNNING",
+              "SUCCEEDED",
+              "PARTIAL",
+              "FAILED",
+              "LOCKED",
+              "DISABLED",
+              "QUOTA_PAUSED"
+            ]
           },
           "trigger": { "type": "string", "enum": ["CRON", "MANUAL", "WEBHOOK"] },
-          "startedAt": { "type": "string", "format": "date-time" },
+          "queuedAt": { "type": "string", "format": "date-time" },
+          "startedAt": { "type": ["string", "null"], "format": "date-time" },
           "finishedAt": { "type": ["string", "null"], "format": "date-time" },
           "stats": { "$ref": "#/components/schemas/RunStats" },
           "error": { "type": ["string", "null"] }
         }
       },
       "RunsResponse": {
-        "description": "Máximo de 50 execuções mais recentes.",
+        "description": "Página de execuções, mais recentes primeiro; padrão 50, máximo 200.",
         "type": "object",
-        "required": ["runs"],
+        "required": ["runs", "nextCursor", "hasMore"],
         "properties": {
-          "runs": { "type": "array", "items": { "$ref": "#/components/schemas/Run" } }
+          "runs": { "type": "array", "items": { "$ref": "#/components/schemas/Run" } },
+          "nextCursor": { "type": ["string", "null"] },
+          "hasMore": { "type": "boolean" }
         }
       },
       "RunEvent": {
@@ -520,11 +533,13 @@
         }
       },
       "RunEventsResponse": {
-        "description": "Até 200 eventos mais recentes, do mais novo para o mais antigo.",
+        "description": "Página da timeline, do evento mais novo para o mais antigo; padrão 200, máximo 200.",
         "type": "object",
-        "required": ["events"],
+        "required": ["events", "nextCursor", "hasMore"],
         "properties": {
-          "events": { "type": "array", "items": { "$ref": "#/components/schemas/RunEvent" } }
+          "events": { "type": "array", "items": { "$ref": "#/components/schemas/RunEvent" } },
+          "nextCursor": { "type": ["string", "null"] },
+          "hasMore": { "type": "boolean" }
         }
       },
       "SubscriptionFormat": {
@@ -1180,7 +1195,21 @@
         "tags": ["runs"],
         "summary": "Histórico de execuções do bot",
         "security": [{ "sessionCookie": [] }],
-        "parameters": [{ "$ref": "#/components/parameters/BotId" }],
+        "parameters": [
+          { "$ref": "#/components/parameters/BotId" },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Tamanho da página (1-200).",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 200, "default": 50 }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Cursor retornado em `nextCursor` na página anterior.",
+            "schema": { "type": "string" }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Até 50 execuções mais recentes.",
@@ -1205,11 +1234,17 @@
             "name": "limit",
             "in": "query",
             "schema": { "type": "integer", "minimum": 1, "maximum": 200, "default": 200 }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Cursor retornado em `nextCursor` na página anterior.",
+            "schema": { "type": "string" }
           }
         ],
         "responses": {
           "200": {
-            "description": "Eventos recentes, mais novos primeiro.",
+            "description": "Página da timeline, mais nova primeiro.",
             "content": {
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/RunEventsResponse" }
@@ -1228,6 +1263,13 @@
         "tags": ["subscriptions"],
         "summary": "Lista assinaturas do bot",
         "security": [{ "sessionCookie": [] }],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 200, "default": 50 }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Assinaturas do bot.",
@@ -1294,7 +1336,7 @@
         "operationId": "feedRss",
         "tags": ["feeds"],
         "summary": "Feed RSS 2.0 dos itens do bot",
-        "description": "Público por token; exige bot ativo e assinatura não revogada. Máximo de 100 itens. Suporta `If-None-Match` (ETag) com 304.",
+        "description": "Público por token; exige bot ativo e assinatura não revogada. Máximo de 100 itens. Suporta `If-None-Match` (ETag) com 304; `Cache-Control` usa `FEED_CACHE_MAX_AGE` (padrão 300s).",
         "security": [],
         "parameters": [{ "$ref": "#/components/parameters/FeedToken" }],
         "responses": {

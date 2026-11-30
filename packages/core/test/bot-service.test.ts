@@ -74,6 +74,9 @@ describe('RunService', () => {
     });
 
     const run = await service.start(bot.id, undefined, 'MANUAL');
+    expect(run.status).toBe('QUEUED');
+    // O motor faz a transição QUEUED → RUNNING antes de persistir efeitos.
+    await deps.runs.start(run.id);
     const input = {
       provider: 'YOUTUBE' as const,
       externalId: 'dQw4w9WgXcQ',

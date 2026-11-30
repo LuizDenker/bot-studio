@@ -139,7 +139,11 @@ describe('feeds públicos', () => {
     expect(response.headers['content-type']).toContain('text/x-opml');
     const outlines = parser.parse(response.body).opml.body.outline;
     expect(outlines).toHaveLength(2);
-    expect(outlines[0]['@_xmlUrl']).toBe('https://bothub.test/feeds/token-publico-1/rss.xml');
+    // Ordem é determinística por createdAt/id, mas irrelevante para o OPML.
+    expect(outlines.map((outline: { '@_xmlUrl'?: string }) => outline['@_xmlUrl']).sort()).toEqual([
+      'https://bothub.test/feeds/token-publico-1/rss.xml',
+      'https://bothub.test/feeds/token-publico-2/rss.xml',
+    ]);
     expect(JSON.stringify(response.body)).not.toContain('token-revogado');
   });
 

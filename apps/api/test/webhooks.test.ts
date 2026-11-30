@@ -74,6 +74,7 @@ const runsRepo: RunRepository = {
       status: 'QUEUED',
       stats: { found: 0, added: 0, skipped: 0, failed: 0, quotaUsed: 0 },
       error: null,
+      queuedAt: new Date(),
       startedAt: new Date(),
       finishedAt: null,
     };

@@ -63,6 +63,8 @@ export type RulePatch = Partial<Pick<RuleRecord, 'type' | 'config' | 'trigger' |
 export interface TargetRecord {
   id: string;
   botId: string;
+  /** Dono canônico, replicado em `config.ownerUserId` para o worker. */
+  ownerUserId: string;
   kind: TargetKind;
   name: string;
   config: Record<string, unknown>;
@@ -72,6 +74,8 @@ export interface TargetRecord {
 
 export interface NewTarget {
   botId: string;
+  /** Ausente em chamadas legadas: o repositório deriva de `Bot.userId`. */
+  ownerUserId?: string;
   kind: TargetKind;
   name: string;
   config: Record<string, unknown>;
@@ -87,7 +91,10 @@ export interface RunRecord {
   ruleId: string | null;
   status: RunStatus;
   trigger: TriggerType;
-  startedAt: Date;
+  /** Momento do enfileiramento; nunca é alterado por retries. */
+  queuedAt: Date;
+  /** Preenchido no início real de cada tentativa. */
+  startedAt: Date | null;
   finishedAt: Date | null;
   stats: RunStats;
   error: string | null;
@@ -97,6 +104,7 @@ export interface NewRun {
   botId: string;
   ruleId?: string | null;
   trigger?: TriggerType;
+  id?: string;
 }
 
 /** Linha da timeline: um evento já traduzido para linguagem humana. */
@@ -125,6 +133,8 @@ export interface NewRunEvent {
 
 export interface ItemRecord {
   id: string;
+  /** `fingerprint` escopado ao dono; evita sobrescrita entre tenants. */
+  scopeKey: string;
   fingerprint: string;
   provider: ProviderId;
   externalId: string | null;
@@ -139,6 +149,8 @@ export interface ItemRecord {
 
 export interface NewItem {
   fingerprint?: string;
+  /** Chave de dedupe por dono. Ausente em chamadas legadas: usa o fingerprint. */
+  scopeKey?: string;
   provider: ProviderId;
   externalId?: string | null;
   type: string;
@@ -166,11 +178,13 @@ export interface NewSubscription {
   revoked?: boolean;
 }
 
+export type OccurrenceStatus = 'PENDING' | 'ADDED' | 'SKIPPED' | 'FAILED';
+
 export interface OccurrenceRecord {
   id: string;
   itemId: string;
   targetId: string;
-  status: 'ADDED' | 'SKIPPED' | 'FAILED';
+  status: OccurrenceStatus;
   externalId: string | null;
   message: string | null;
   createdAt: Date;
@@ -179,7 +193,43 @@ export interface OccurrenceRecord {
 export interface NewOccurrence {
   itemId: string;
   targetId: string;
-  status: 'ADDED' | 'SKIPPED' | 'FAILED';
+  status: OccurrenceStatus;
   externalId?: string | null;
   message?: string | null;
+}
+
+export interface RunOutboxRecord {
+  id: string;
+  runId: string;
+  ruleId: string;
+  trigger: TriggerType;
+  status: 'PENDING' | 'PROCESSING' | 'PUBLISHED' | 'FAILED';
+  attempts: number;
+  lastError: string | null;
+  createdAt: Date;
+  publishedAt: Date | null;
+}
+
+export interface NewRunOutbox {
+  id?: string;
+  runId: string;
+  ruleId: string;
+  trigger: TriggerType;
+}
+
+export interface EventCursor {
+  createdAt: Date;
+  id: string;
+}
+
+export interface EventPage {
+  events: RunEventRecord[];
+  nextCursor: string | null;
+  hasMore: boolean;
+}
+
+export interface RunPage {
+  runs: RunRecord[];
+  nextCursor: string | null;
+  hasMore: boolean;
 }

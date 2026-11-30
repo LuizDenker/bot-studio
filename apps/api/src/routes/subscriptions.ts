@@ -22,6 +22,11 @@ interface IdParams {
   id?: string;
 }
 
+function parseLimit(value: unknown): number {
+  const parsed = typeof value === 'string' ? Number(value) : Number.NaN;
+  return Number.isFinite(parsed) ? Math.max(1, Math.min(200, Math.floor(parsed))) : 50;
+}
+
 /** Gestão autenticada dos tokens públicos de cada bot. */
 export async function subscriptionRoutes(
   app: FastifyInstance,
@@ -60,7 +65,8 @@ export async function subscriptionRoutes(
     if (!bot || bot.userId !== session.userId) {
       throw new HttpError(403, 'Bot não pertence ao usuário');
     }
-    return { subscriptions: await options.subscriptions.listByBot(bot.id) };
+    const { limit } = request.query as { limit?: string };
+    return { subscriptions: await options.subscriptions.listByBot(bot.id, parseLimit(limit)) };
   });
 
   app.delete('/subscriptions/:id', async (request) => {

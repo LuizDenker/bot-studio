@@ -56,6 +56,22 @@ corepack pnpm verify
 
 O comando roda `typecheck`, `lint`, `test` e `build` em sequência. O mesmo conjunto é executado por `.github/workflows/ci.yml` em Node 22 + pnpm 12.23.0, com `prisma generate` antes do typecheck e `pnpm test:ci` para saída verbosa dos testes.
 
+### Etapa 2 — integridade e concorrência
+
+As migrações locais `20261129233000_integridade_concorrencia` e `20261130003000_run_started_at_without_default` adicionaram `Target.ownerUserId`, `Item.scopeKey`, `Run.queuedAt`/`startedAt`, os status `LOCKED`/`DISABLED`/`QUOTA_PAUSED`, a tabela `RunOutbox` e índices compostos — sem remover linhas. O motor reserva a `occurrence` como `PENDING` antes do efeito externo, renova a trava por token e usa transação/outbox para gravar Run + evento + publicação atomicamente. A reconciliação de `PENDING` é conservadora: só confirma quando o adaptador consegue verificar o efeito; nunca reenvia automaticamente. Itens são deduplicados por `ownerUserId:fingerprint`, e feeds/assinaturas têm limite explícito de itens. Listagens de runs/events aceitam `limit` e `cursor`.
+
+Para validar contra os serviços locais (nada é executado contra produção):
+
+```powershell
+corepack pnpm --filter @bothub/api exec dotenv -e ../../.env -- prisma migrate deploy
+$env:DATABASE_URL = 'postgresql://bot:bot@localhost:5432/bothub'
+$env:REDIS_URL = 'redis://localhost:6379'
+$env:RUN_INTEGRATION_TESTS = '1'
+corepack pnpm exec vitest run apps/api/test/prisma-integration.test.ts apps/api/test/redis-integration.test.ts
+```
+
+Sem `RUN_INTEGRATION_TESTS=1` e `DATABASE_URL`, o teste Prisma permanece pulado; o teste Redis permanece pulado sem `REDIS_URL`. Nenhum segredo ou banco de produção é necessário.
+
 ## Saúde e produção
 
 - `GET /health` é o **liveness** da API (processo vivo, sem depender de banco).

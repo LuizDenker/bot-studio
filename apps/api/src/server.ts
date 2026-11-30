@@ -2,13 +2,14 @@ import 'dotenv/config';
 import { buildApp } from './app';
 import { assertProductionEnv, env } from './env';
 import { enqueueManualRun } from './queues/bot-queue';
-import { createRuntime } from './runtime';
+import { createRuntime, startBackgroundJobs } from './runtime';
 import { initTelemetry, shutdownTelemetry } from './telemetry';
 
 assertProductionEnv();
 initTelemetry();
 
 const runtime = createRuntime();
+const stopBackgroundJobs = startBackgroundJobs(runtime);
 const app = await buildApp({
   bots: runtime.repositories.bots,
   rules: runtime.repositories.rules,
@@ -18,10 +19,13 @@ const app = await buildApp({
   users: runtime.repositories.users,
   subscriptions: runtime.repositories.subscriptions,
   targets: runtime.repositories.targets,
+  transaction: runtime.repositories.transaction,
+  outbox: runtime.repositories.outbox,
   redis: runtime.redis,
+  cacheMaxAge: env.feedCacheMaxAge,
   allowDevSession: env.devSessionEnabled,
-  enqueueManualRun: ({ runId, ruleId, trigger = 'MANUAL' }) =>
-    enqueueManualRun(runtime.queue, { runId, ruleId, trigger }),
+  enqueueManualRun: ({ runId, ruleId, trigger = 'MANUAL', outboxId }) =>
+    enqueueManualRun(runtime.queue, { runId, ruleId, trigger, outboxId }),
 });
 
 try {
@@ -31,5 +35,15 @@ try {
   process.exit(1);
 }
 
-process.once('SIGTERM', () => void shutdownTelemetry());
-process.once('SIGINT', () => void shutdownTelemetry());
+let shuttingDown = false;
+async function shutdown(): Promise<void> {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  stopBackgroundJobs();
+  await app.close();
+  await runtime.redis.quit();
+  await shutdownTelemetry();
+}
+
+process.once('SIGTERM', () => void shutdown());
+process.once('SIGINT', () => void shutdown());

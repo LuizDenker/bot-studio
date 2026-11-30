@@ -13,6 +13,9 @@ const TONES: Record<RunStatus, 'default' | 'success' | 'warning' | 'danger' | 'i
   SUCCEEDED: 'success',
   PARTIAL: 'warning',
   FAILED: 'danger',
+  LOCKED: 'info',
+  DISABLED: 'default',
+  QUOTA_PAUSED: 'warning',
 };
 
 const LABELS: Record<RunStatus, string> = {
@@ -21,6 +24,9 @@ const LABELS: Record<RunStatus, string> = {
   SUCCEEDED: 'Concluído',
   PARTIAL: 'Parcial',
   FAILED: 'Falhou',
+  LOCKED: 'Travado',
+  DISABLED: 'Desativado',
+  QUOTA_PAUSED: 'Cota pausada',
 };
 
 export function RunsPanel({ runs }: { runs: RunDTO[] }) {

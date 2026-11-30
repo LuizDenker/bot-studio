@@ -12,5 +12,7 @@ export interface TargetAdapter<TConfig = Record<string, unknown>> {
   /** Unidades de cota cobradas por item (ex.: playlistItems.insert = 50). */
   readonly quotaCost?: number;
   add(item: CanonicalItem, config: TConfig): Promise<AddResult>;
+  /** Usado pela reconciliação: verifica se o efeito externo chegou a acontecer. */
+  check?(item: CanonicalItem, config: TConfig): Promise<boolean>;
   commit?(config: TConfig): Promise<void>;
 }

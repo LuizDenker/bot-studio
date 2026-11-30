@@ -122,8 +122,17 @@ export function createRunEventWriter(
   rules: RuleRepository,
   options: RunEventWriterOptions = {},
 ) {
-  return async function recordRunEvent(event: string, detail: EventDetail): Promise<void> {
+  return async function recordRunEvent(
+    event: string,
+    detail: EventDetail,
+    eventOptions: { persist?: boolean } = {},
+  ): Promise<void> {
     try {
+      if (eventOptions.persist === false) {
+        options.observer?.(event, detail);
+        console.log(JSON.stringify({ event, ...detail }));
+        return;
+      }
       const ruleId = asText(detail.ruleId);
       const runId = asText(detail.runId);
       const botId =

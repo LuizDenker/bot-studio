@@ -32,6 +32,9 @@ const STATUS_TONES: Record<RunStatus, 'default' | 'success' | 'warning' | 'dange
   SUCCEEDED: 'success',
   PARTIAL: 'warning',
   FAILED: 'danger',
+  LOCKED: 'info',
+  DISABLED: 'default',
+  QUOTA_PAUSED: 'warning',
 };
 
 const SKIP_DETAILS = new Set([

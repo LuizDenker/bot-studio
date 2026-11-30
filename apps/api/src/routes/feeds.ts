@@ -25,6 +25,8 @@ interface TokenParams {
 }
 
 const DEFAULT_CACHE_MAX_AGE = 300;
+const FEED_ITEM_LIMIT = 100;
+const OPML_SUBSCRIPTION_LIMIT = 100;
 
 function sendCached(
   request: FastifyRequest,
@@ -67,7 +69,7 @@ export async function feedsRoutes(app: FastifyInstance, options: FeedsRoutesOpti
     if (!bot || !bot.enabled) {
       throw new HttpError(404, 'Bot não encontrado ou desativado');
     }
-    const records = await options.items.listByBot(bot.id, 100);
+    const records = await options.items.listByBot(bot.id, FEED_ITEM_LIMIT);
     return {
       subscription,
       bot,
@@ -146,7 +148,7 @@ export async function feedsRoutes(app: FastifyInstance, options: FeedsRoutesOpti
     const { bot } = await resolve(token!);
     // O token é credencial de um único bot: a exportação não pode revelar tokens de
     // assinaturas de outros bots do mesmo usuário (ou de outros usuários).
-    const all = await options.subscriptions.listByBot(bot.id);
+    const all = await options.subscriptions.listByBot(bot.id, OPML_SUBSCRIPTION_LIMIT);
     const outlines = all
       .filter((entry) => !entry.revoked)
       .map((entry) => ({

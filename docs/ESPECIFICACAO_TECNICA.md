@@ -2,7 +2,7 @@
 
 Plataforma onde o usuário escolhe **bots** (ou presets/regras de curadoria), conecta seus players/contas e recebe playlists, feeds e arquivos prontos para importar. Tudo versionado, auditável e executado por workers.
 
-> **Estado atual:** Fases 1 a 9 e a Fase 0 de segurança concluídas neste workspace. Fase 1: monorepo pnpm, Fastify 5, Prisma, BullMQ, Next.js, Docker Compose e Vitest. Fase 2: schema completo, migrações `init` e `oauth_refresh_fields`, repositórios Prisma, interfaces de domínio, regras Zod, serviços `BotService`/`RunService` e seed idempotente (3 bots / 3 regras / 6 destinos / 3 assinaturas). Fase 3: sessão httpOnly, OAuth YouTube com PKCE/state assinado, tokens AES-256-GCM, refresh, desconexão e `/connections`. Fase 4: providers `youtube.search`, `podcast.discover`, `podcast.watch` e `rss.aggregate`, fetch seguro (SSRF/redirect/timeout/10 MB), cache Redis de 24h com fallback em memória e testes MSW/fixtures. Fase 5: motor `runRule()` com validação Zod, lock distribuído por `ruleId`, cota diária do YouTube no Redis, idempotência por occurrence, BullMQ com jobs repetíveis (cron + tz), retry/backoff, worker `pnpm worker` e rotas `POST /rules/:ruleId/run` e `GET /bots/:botId/runs`. Fase 6: serializadores M3U/M3U8/XSPF/RSS 2.0/OPML em `packages/formats`, rotas públicas por token de `Subscription` com ETag e cache, e CRUD autenticado de assinaturas. `install`, `test` (180 passed | 4 skipped), `typecheck`, `lint` e `build` passaram. Redis 8.10.3 portátil em `localhost:6379` e cluster PostgreSQL 17 temporário em `localhost:55432` estão rodando; migrações, seed e rotas foram validadas de ponta a ponta contra ambos. O Docker Desktop foi baixado mas a instalação falhou: exige elevação de administrador (UAC), indisponível nesta conta. Para usar seu Postgres, ajuste `DATABASE_URL` em `.env`. Fase 7: catálogo/clone de presets, CRUD do hub (`bots`, `rules`, `targets`), alias `POST /bots/:id/run`, dev-session por e-mail, URL de assinatura por formato e frontend Next.js (Tailwind + shadcn/ui + TanStack Query) com rewrites same-origin para `/api/v1/*` e `/feeds/*`. Fase 8: especificação OpenAPI 3.1.0 e Swagger UI na API (`http://localhost:3001/docs`), com `ConnectionProvider` generalizado para `YOUTUBE | SPOTIFY`. Próximos passos: observabilidade (OpenTelemetry, alertas) e deploy de produção.
+> **Estado atual:** Fases 1 a 9 e a Fase 0 de segurança concluídas neste workspace. Fase 1: monorepo pnpm, Fastify 5, Prisma, BullMQ, Next.js, Docker Compose e Vitest. Fase 2: schema completo, migrações `init` e `oauth_refresh_fields`, repositórios Prisma, interfaces de domínio, regras Zod, serviços `BotService`/`RunService` e seed idempotente (3 bots / 3 regras / 6 destinos / 3 assinaturas). Fase 3: sessão httpOnly, OAuth YouTube com PKCE/state assinado, tokens AES-256-GCM, refresh, desconexão e `/connections`. Fase 4: providers `youtube.search`, `podcast.discover`, `podcast.watch` e `rss.aggregate`, fetch seguro (SSRF/redirect/timeout/10 MB), cache Redis de 24h com fallback em memória e testes MSW/fixtures. Fase 5: motor `runRule()` com validação Zod, lock distribuído por `ruleId`, cota diária do YouTube no Redis, idempotência por occurrence, BullMQ com jobs repetíveis (cron + tz), retry/backoff, worker `pnpm worker` e rotas `POST /rules/:ruleId/run` e `GET /bots/:botId/runs`. Fase 6: serializadores M3U/M3U8/XSPF/RSS 2.0/OPML em `packages/formats`, rotas públicas por token de `Subscription` com ETag e cache, e CRUD autenticado de assinaturas. `install`, `test`, `typecheck`, `lint` e `build` passaram. Etapa 2 (integridade de dados e concorrência) concluída localmente: migrações aditivas, reserva atômica de occurrences, transação/outbox, renovação de trava por token, dedupe por dono, paginação por cursor e reconciliação conservadora de `PENDING`. Redis 8.10.3 portátil em `localhost:6379` e cluster PostgreSQL 17 temporário em `localhost:55432` estão rodando; migrações, seed e rotas foram validadas de ponta a ponta contra ambos. O Docker Desktop foi baixado mas a instalação falhou: exige elevação de administrador (UAC), indisponível nesta conta. Para usar seu Postgres, ajuste `DATABASE_URL` em `.env`. Fase 7: catálogo/clone de presets, CRUD do hub (`bots`, `rules`, `targets`), alias `POST /bots/:id/run`, dev-session por e-mail, URL de assinatura por formato e frontend Next.js (Tailwind + shadcn/ui + TanStack Query) com rewrites same-origin para `/api/v1/*` e `/feeds/*`. Fase 8: especificação OpenAPI 3.1.0 e Swagger UI na API (`http://localhost:3001/docs`), com `ConnectionProvider` generalizado para `YOUTUBE | SPOTIFY`. Próximos passos: observabilidade (OpenTelemetry, alertas) e deploy de produção.
 
 ---
 
@@ -120,7 +120,8 @@ Cada tipo tem um schema Zod em `packages/core/src/rules/*.ts`. Config inválida 
 enum Provider     { YOUTUBE YOUTUBE_MUSIC ITUNES PODCAST_INDEX RSS SPOTIFY }
 enum TargetKind   { YOUTUBE_PLAYLIST M3U M3U8 XSPF RSS_FEED OPML }
 enum TriggerType  { CRON MANUAL WEBHOOK }
-enum RunStatus    { QUEUED RUNNING SUCCEEDED PARTIAL FAILED }
+enum RunStatus    { QUEUED RUNNING SUCCEEDED PARTIAL FAILED LOCKED DISABLED QUOTA_PAUSED }
+enum OccurrenceStatus { PENDING ADDED SKIPPED FAILED }
 
 model User {
   id        String   @id @default(cuid())
@@ -182,19 +183,23 @@ model Rule {
 }
 
 model Target {
-  id        String   @id @default(cuid())
-  botId     String
-  kind      TargetKind
-  name      String
-  config    Json     // playlistId | filePath | feedSlug | locale...
-  accountId String?
-  bot       Bot      @relation(fields: [botId], references: [id], onDelete: Cascade)
+  id          String      @id @default(cuid())
+  botId       String
+  ownerUserId String      // dono canônico, sempre derivado da sessão/bot
+  kind        TargetKind
+  name        String
+  config      Json        // playlistId | filePath | feedSlug | ownerUserId...
+  accountId   String?
+  bot         Bot         @relation(fields: [botId], references: [id], onDelete: Cascade)
+  owner       User        @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
   occurrences ItemOccurrence[]
+  @@index([ownerUserId, createdAt])
 }
 
 model Item {
   id          String   @id @default(cuid())
-  fingerprint String   @unique // sha256(provider|externalId|url normalizada)
+  scopeKey    String   @unique // ownerUserId:fingerprint (legacy mantém fingerprint)
+  fingerprint String           // sha256(provider|externalId|url normalizada)
   provider    Provider
   externalId  String?
   type        String   // TRACK | VIDEO | EPISODE
@@ -210,7 +215,7 @@ model ItemOccurrence {
   id         String   @id @default(cuid())
   itemId     String
   targetId   String
-  status     String   // ADDED | SKIPPED | FAILED
+  status     String   // PENDING | ADDED | SKIPPED | FAILED
   externalId String?  // id do item no destino (ex.: playlistItemId)
   message    String?
   createdAt  DateTime @default(now())
@@ -225,12 +230,30 @@ model Run {
   ruleId     String?
   status     RunStatus
   trigger    TriggerType
-  startedAt  DateTime  @default(now())
+  queuedAt   DateTime  @default(now())
+  startedAt  DateTime? // preenchido no início real da execução
   finishedAt DateTime?
   stats      Json      // { found, added, skipped, failed, quotaUsed }
   error      String?
   bot        Bot       @relation(fields: [botId], references: [id], onDelete: Cascade)
   rule       Rule?     @relation(fields: [ruleId], references: [id])
+  outbox     RunOutbox[]
+  @@index([botId, queuedAt(sort: Desc), id(sort: Desc)])
+  @@index([status, queuedAt])
+}
+
+model RunOutbox {
+  id          String   @id @default(cuid())
+  runId       String
+  ruleId      String
+  trigger     TriggerType
+  status      String   @default("PENDING") // PENDING|PROCESSING|PUBLISHED|FAILED
+  attempts    Int      @default(0)
+  lastError   String?
+  createdAt   DateTime @default(now())
+  publishedAt DateTime?
+  run         Run      @relation(fields: [runId], references: [id], onDelete: Cascade)
+  @@index([status, createdAt])
 }
 
 model Subscription {
@@ -243,7 +266,7 @@ model Subscription {
 }
 ```
 
-**Dedupe:** `fingerprint = sha256(provider + '|' + externalId + '|' + normalizeUrl(url))`. A unique constraint em `Item` evita duplicatas globais; `@@unique([itemId, targetId])` garante idempotência por destino.
+**Dedupe:** `fingerprint = sha256(provider + '|' + externalId + '|' + normalizeUrl(url))` e `scopeKey = ownerUserId:fingerprint`. A unique constraint em `Item.scopeKey` evita duplicatas e sobrescrita entre tenants; `@@unique([itemId, targetId])` garante idempotência por destino. A reserva `PENDING` vem antes do efeito externo; `RunOutbox` garante que Run, evento e publicação sejam atômicos.
 
 ---
 
@@ -259,7 +282,9 @@ Base: `/api/v1`. Autenticação de usuário via cookie de sessão; feeds/downloa
 | `GET/POST/PATCH/DELETE` | `/bots/:id/rules` | CRUD de regras (valida Zod) |
 | `GET/POST/DELETE` | `/bots/:id/targets` | CRUD de destinos |
 | `POST` | `/bots/:id/run` | dispara execução manual |
-| `GET` | `/bots/:id/runs` | histórico com estatísticas |
+| `GET` | `/bots/:id/runs` | histórico com estatísticas (`?limit=&cursor=`, resposta com `nextCursor`/`hasMore`) |
+| `GET` | `/bots/:id/events` | timeline do bot (`?limit=&cursor=`, resposta com `nextCursor`/`hasMore`) |
+| `GET` | `/bots/:botId/subscriptions` | assinaturas do bot (`?limit=`, padrão 50, máximo 200) |
 | `GET` | `/connections` | contas conectadas |
 | `GET` | `/oauth/:provider/start` | inicia OAuth com `state` + PKCE |
 | `GET` | `/oauth/:provider/callback` | troca código por token, criptografa e salva |
@@ -278,6 +303,7 @@ Exemplo de resposta de run:
   "id": "run_123",
   "status": "SUCCEEDED",
   "stats": { "found": 23, "added": 18, "skipped": 5, "failed": 0, "quotaUsed": 1100 },
+  "queuedAt": "2026-11-27T08:59:58Z",
   "startedAt": "2026-11-27T09:00:00Z",
   "finishedAt": "2026-11-27T09:00:42Z"
 }
@@ -303,10 +329,10 @@ export async function runRule(ruleId: string, scheduledAt: Date) {
     for (const target of await targetsOf(rule.botId)) {
       const adapter = adapters[target.kind];
       for (const item of accepted) {
-        const key = `${item.id}:${target.id}`;
-        if (await existsOccurrence(key)) continue;          // idempotência
+        const reservation = await reserveOccurrence(item.id, target.id); // PENDING atômico
+        if (!reservation.acquired) continue;                 // outro worker já possui a reserva
         const result = await adapter.add(item, target);      // retry interno
-        await recordOccurrence(key, result.status, result.externalId);
+        await completeReservation(item.id, target.id, result.status, result.externalId);
       }
       await adapter.commit(target);                         // grava M3U/XSPF/RSS no objeto final
     }
@@ -347,7 +373,7 @@ new Worker('bots', runRuleProcessor, {
 });
 ```
 
-**Resiliência:** job id determinístico, retry exponencial, `deadLetter` para falhas persistentes, trava distribuída por `ruleId` (Redis `SET NX`), orçamento de quota diária no Redis (`yt:quota:YYYY-MM-DD`) e `circuit breaker` por provider.
+**Resiliência:** job id determinístico (`outboxId`), retry exponencial, `deadLetter` para falhas persistentes, trava distribuída por `ruleId` (Redis `SET NX`, renovada por token com Lua CAS + `PEXPIRE`), orçamento de quota diária no Redis (`yt:quota:YYYY-MM-DD`) e `circuit breaker` por provider. Run + evento + outbox são gravados em uma transação antes do `enqueue`; `publishPendingOutbox()` republica intenções pendentes, e `reconcilePendingOccurrences()` investiga reservas órfãs sem reenviar efeitos indeterminados.
 
 ---
 
@@ -392,7 +418,9 @@ new Worker('bots', runRuleProcessor, {
 - Sanitizar XML (desabilitar entidades externas/XXE) e escapar títulos descrições.
 - Rate limit por usuário/provider; cotas do YouTube controladas no Redis; logs sem tokens.
 - Marca d'água legal: o app não redistribui arquivos de áudio, apenas metadados, links e playlists.
-- Multi-tenant: todo acesso a `bot`, `rule`, `run` e `subscription` filtrado por `userId`.
+- Multi-tenant: todo acesso a `bot`, `rule`, `run` e `subscription` filtrado por `userId`; destinos gravam `ownerUserId` canônico e itens são deduplicados por `ownerUserId:fingerprint`.
+- Rate limit HTTP usa Redis compartilhado quando injetado; o fallback em memória existe apenas em testes/embeds. Listagens públicas de feeds/OPML e assinaturas têm limite explícito de registros.
+- Operações externas são precedidas por reserva `PENDING`; a reconciliação só confirma efeitos verificáveis e nunca reenvia automaticamente um efeito de resultado indeterminado.
 
 ---
 
@@ -430,6 +458,11 @@ PODCAST_INDEX_API_KEY=
 PODCAST_INDEX_API_SECRET=
 
 SESSION_SECRET=<base64 de 32 bytes>
+# Etapa 2: renovação de trava, outbox, reconciliação e cache de feeds
+RULE_LOCK_RENEW_INTERVAL_MS=200000
+OUTBOX_PUBLISHER_INTERVAL_MS=2000
+PENDING_RECONCILIATION_INTERVAL_MS=60000
+FEED_CACHE_MAX_AGE=300
 S3_ENDPOINT=          # opcional (MinIO/S3) para playlists geradas
 S3_BUCKET=
 ```
@@ -497,6 +530,12 @@ Cada bloco abaixo pode ser colado como prompt em uma nova sessão do OpenCode. E
 > Transforme o frontend em um estúdio azul-escuro autoral, com vitrine em palco interativo e esferas 3D leves; torne a execução observável; e dê feedback explícito de carregamento, erro, filtros e navegação. Critério: identidade consistente, zero overflow em 360/768/1280 px, timeline dos eventos do bot e fluxo “clonar → editar → rodar → assinar → revogar” validado no navegador real.
 
 > Nota: a identidade vive em `packages/shared/src/studio.ts` e chega ao CSS por `apps/web/lib/studio-tokens.ts`; Bootstrap foi removido e o SVG volumétrico é a esfera canônica. A vitrine usa `tablist → tabpanel` com roving `tabindex`, e o CSS mantém o palco acima da faixa sem quebrar a ordem de foco. `onEvent` do motor passa a persistir `RunEvent` (`rule.queued → started → discovered → persisted → target → finished/failed`), exposto por `GET /api/v1/bots/:botId/events` e mostrado como timeline agrupada por run; a ponte é idempotente por `runId` porque o BullMQ reprocessa jobs com `attempts: 3`. Filtros `q`/`type`/`format` vivem na URL com debounce de 250 ms, `apiFetch` tem timeout de 10 s (`ApiError(408)`), e `loading.tsx`/`error.tsx`/`not-found.tsx` oferecem sempre uma saída. Verificação: `typecheck`, `lint`, `test` e `build` em 0; 158 testes aprovados e 2 ignorados; LCP 120 ms, CLS 0, contraste AA, zero erros de console e zero overflow nos três breakpoints.
+
+### Etapa 2 — integridade de dados e concorrência (concluída ✅)
+
+> Endureça integridade e concorrência sem refazer as fases anteriores: proteger transições de `Run`, tornar efeitos externos idempotentes, evitar sobrescrita cross-tenant, atomicamente gravar intenção de execução e publicar na fila, renovar travas longas, limitar listagens e documentar o estado.
+
+> Nota: as migrações locais `20261129233000_integridade_concorrencia` e `20261130003000_run_started_at_without_default` são aditivas (colunas, status, `RunOutbox`, índices e backfills), aplicadas somente em `localhost:5432/bothub`. `Run` distingue `queuedAt`/`startedAt`; occurrence é reservada como `PENDING` antes do efeito externo; `createRunIntent()` grava Run + evento + outbox em transação e usa `outboxId` como `jobId`. `reconcilePendingOccurrences()` só confirma efeitos verificáveis por `TargetAdapter.check()` e nunca reenvia automaticamente. `Item.scopeKey = ownerUserId:fingerprint`, `Target.ownerUserId` é canônico, a trava Redis é renovada por token e o rate limit HTTP usa Redis quando injetado. Runs/events usam paginação por cursor; feeds/OPML e assinaturas têm limites explícitos. Validação: `typecheck`/`lint`/`build` em 0, suíte completa mais testes unitários e de integração locais (Postgres/Redis) aprovados. A Etapa 3 não foi iniciada.
 
 ---
 

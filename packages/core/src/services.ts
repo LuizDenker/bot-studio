@@ -41,6 +41,8 @@ export interface BotServiceDeps {
   rules: RuleRepository;
   targets: TargetRepository;
   runs: RunRepository;
+  /** Presente no Prisma e nos doubles: clonePreset falha inteiro se não houver transação. */
+  transaction?: <T>(fn: (repositories: BotServiceDeps) => Promise<T>) => Promise<T>;
 }
 
 export class BotService {
@@ -97,7 +99,7 @@ export class BotService {
     if (!name) throw new ValidationError('Nome do destino é obrigatório');
     // Dono gravado pelo servidor: o worker usa este valor para limitar contas OAuth.
     const config = { ...input.config, ownerUserId: userId };
-    return this.deps.targets.create({ ...input, botId: bot.id, name, config });
+    return this.deps.targets.create({ ...input, botId: bot.id, ownerUserId: userId, name, config });
   }
 
   async listTargets(userId: string, botId: string): Promise<TargetRecord[]> {
@@ -106,33 +108,45 @@ export class BotService {
   }
 
   async clonePreset(userId: string, preset: BotPreset): Promise<BotRecord> {
-    const bot = await this.deps.bots.create({
-      userId,
-      name: preset.name,
-      description: preset.description ?? null,
-      timezone: preset.timezone ?? 'America/Sao_Paulo',
-    });
+    const clone = async (deps: BotServiceDeps): Promise<BotRecord> => {
+      const bot = await deps.bots.create({
+        userId,
+        name: preset.name,
+        description: preset.description ?? null,
+        timezone: preset.timezone ?? 'America/Sao_Paulo',
+      });
 
-    for (const entry of preset.rules) {
-      // Presets do seed guardam `{ id, input }`; presets ad hoc usam o JSON direto.
-      const rule =
-        entry && typeof entry === 'object' && 'input' in entry
-          ? (entry as { input: unknown }).input
-          : entry;
-      await this.addRule(userId, bot.id, rule);
-    }
-    for (const target of preset.targets) {
-      // IDs do catálogo pertencem ao seed; o clone precisa de IDs próprios.
-      const input: Omit<NewTarget, 'botId' | 'id'> = {
-        kind: target.kind,
-        name: target.name,
-        config: target.config,
-      };
-      if (target.accountId !== undefined) input.accountId = target.accountId;
-      await this.addTarget(userId, bot.id, input);
-    }
+      for (const entry of preset.rules) {
+        // Presets do seed guardam `{ id, input }`; presets ad hoc usam o JSON direto.
+        const rule =
+          entry && typeof entry === 'object' && 'input' in entry
+            ? (entry as { input: unknown }).input
+            : entry;
+        const parsed = parseRuleInput(rule);
+        const { type, trigger, config } = splitRuleInput(parsed);
+        await deps.rules.create({ botId: bot.id, type, trigger, config });
+      }
+      for (const target of preset.targets) {
+        // IDs do catálogo pertencem ao seed; o clone precisa de IDs próprios.
+        const config: Record<string, unknown> = { ...target.config, ownerUserId: userId };
+        const accountId = target.accountId ?? (config.accountId as string | undefined);
+        if (accountId && target.config.ownerUserId !== userId) {
+          throw new ForbiddenError('Preset não pode copiar conta OAuth de outro usuário');
+        }
+        await deps.targets.create({
+          botId: bot.id,
+          kind: target.kind,
+          name: target.name,
+          config,
+          ...(accountId ? { accountId } : {}),
+          ownerUserId: userId,
+        });
+      }
 
-    return bot;
+      return bot;
+    };
+
+    return this.deps.transaction ? this.deps.transaction(clone) : clone(this.deps);
   }
 
   async listForUser(userId: string): Promise<BotRecord[]> {
@@ -251,7 +265,7 @@ export class RunService {
     return this.deps.runs.create({ botId, ruleId: ruleId ?? null, trigger });
   }
 
-  async addItem(input: NewItem): Promise<ItemRecord> {
+  async addItem(input: NewItem, ownerUserId?: string): Promise<ItemRecord> {
     const fingerprint =
       input.fingerprint ??
       itemFingerprint({
@@ -259,7 +273,8 @@ export class RunService {
         externalId: input.externalId ?? undefined,
         url: input.url,
       });
-    return this.deps.items.upsert({ ...input, fingerprint });
+    const scopeKey = ownerUserId ? `${ownerUserId}:${fingerprint}` : fingerprint;
+    return this.deps.items.upsert({ ...input, fingerprint, scopeKey });
   }
 
   async alreadyAdded(itemId: string, targetId: string): Promise<boolean> {

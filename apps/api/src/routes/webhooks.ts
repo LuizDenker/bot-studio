@@ -1,14 +1,17 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type {
   BotRepository,
+  RepositoryBundle,
   RuleRepository,
   RunEventRepository,
+  RunOutboxRepository,
   RunRepository,
 } from '@bothub/core';
-import { RULE_TYPES } from '@bothub/shared';
+import { RULE_TYPES, type TriggerType } from '@bothub/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { HttpError } from '../auth/errors';
+import { createRunIntent } from '../run-intent';
 import { createInMemoryWebhookReplayGuard, type WebhookReplayGuard } from './webhook-replay';
 
 const TIMESTAMP_TOLERANCE_MS = 5 * 60 * 1000;
@@ -33,7 +36,15 @@ export interface WebhookRoutesOptions {
   /** Em produção, exige `jti` explícito no payload assinado. */
   requireJti?: boolean;
   replayGuard?: WebhookReplayGuard;
-  enqueueWebhookRun: (input: { runId: string; ruleId: string }) => Promise<void>;
+  /** Presente no bundle Prisma: grava Run + evento + outbox atomicamente. */
+  transaction?: RepositoryBundle['transaction'];
+  outbox?: RunOutboxRepository;
+  enqueueWebhookRun: (input: {
+    runId: string;
+    ruleId: string;
+    trigger?: TriggerType;
+    outboxId?: string;
+  }) => Promise<void>;
 }
 
 function verifySignature(
@@ -115,23 +126,27 @@ export async function webhookRoutes(app: FastifyInstance, options: WebhookRoutes
     const bot = await options.bots.findById(rule.botId);
     if (!bot || !bot.enabled) throw new HttpError(409, 'Bot indisponível');
 
-    const run = await options.runs.create({
-      botId: bot.id,
-      ruleId: rule.id,
-      trigger: 'WEBHOOK',
-    });
-    if (options.events) {
-      await options.events.create({
+    const run = await createRunIntent(
+      {
         botId: bot.id,
-        runId: run.id,
         ruleId: rule.id,
-        kind: 'rule.queued',
-        tone: 'info',
-        message: 'Execução disparada por webhook',
-        details: { trigger: 'WEBHOOK', provider, event: parsed.data.event ?? null },
-      });
-    }
-    await options.enqueueWebhookRun({ runId: run.id, ruleId: rule.id });
+        trigger: 'WEBHOOK',
+        event: {
+          kind: 'rule.queued',
+          tone: 'info',
+          message: 'Execução disparada por webhook',
+          details: { trigger: 'WEBHOOK', provider, event: parsed.data.event ?? null },
+        },
+      },
+      {
+        runs: options.runs,
+        events: options.events,
+        transaction: options.transaction,
+        outbox: options.outbox,
+        enqueue: ({ runId, ruleId, trigger, outboxId }) =>
+          options.enqueueWebhookRun({ runId, ruleId, trigger, outboxId }),
+      },
+    );
 
     return reply.code(202).send({ runId: run.id, status: 'QUEUED' });
   });

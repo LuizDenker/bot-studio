@@ -14,6 +14,8 @@ export interface FakeRedis {
   readonly getdelCalls: string[];
   set(key: string, value: string, ...args: unknown[]): Promise<'OK' | null>;
   getdel(key: string): Promise<string | null>;
+  /** Necessário para o store Redis do @fastify/rate-limit. */
+  defineCommand(name: string, options: { numberOfKeys: number; lua: string }): void;
   asRedis(): Redis;
 }
 
@@ -40,6 +42,22 @@ export function createFakeRedis(): FakeRedis {
       const value = data.get(key) ?? null;
       data.delete(key);
       return value;
+    },
+    defineCommand(name, _options) {
+      if (name !== 'rateLimit') return;
+      // Equivale ao Lua do @fastify/rate-limit para os testes: incremento e TTL fixo.
+      (fake as unknown as Record<string, unknown>).rateLimit = (
+        key: string,
+        timeWindow: number,
+        _max: number,
+        _continueExceeding: unknown,
+        _exponentialBackoff: unknown,
+        callback: (error: Error | null, result: [number, number]) => void,
+      ) => {
+        const current = Number(data.get(key) ?? '0') + 1;
+        data.set(key, String(current));
+        callback(null, [current, current === 1 ? timeWindow : 60_000]);
+      };
     },
     asRedis: () => fake as unknown as Redis,
   };

@@ -15,7 +15,15 @@ export type TargetKind =
   | 'RSS_FEED'
   | 'OPML';
 
-export type RunStatus = 'QUEUED' | 'RUNNING' | 'SUCCEEDED' | 'PARTIAL' | 'FAILED';
+export type RunStatus =
+  | 'QUEUED'
+  | 'RUNNING'
+  | 'SUCCEEDED'
+  | 'PARTIAL'
+  | 'FAILED'
+  | 'LOCKED'
+  | 'DISABLED'
+  | 'QUOTA_PAUSED';
 
 export { CATALOG_FORMATS } from './catalog';
 export type { CatalogFormat } from './catalog';

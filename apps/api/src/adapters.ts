@@ -116,6 +116,11 @@ export class RegistrationAdapter implements TargetAdapter {
   async add(item: CanonicalItem): Promise<AddResult> {
     return { status: 'ADDED', externalId: item.fingerprint, message: 'Registrado para exportação' };
   }
+
+  /** O efeito deste adaptador é a própria occurrence; não existe chamada externa a reconferir. */
+  async check(): Promise<boolean> {
+    return true;
+  }
 }
 
 export function createTargetAdapters(
