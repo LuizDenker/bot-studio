@@ -116,7 +116,8 @@ else {
   $pgInstall = Split-Path -Parent $pgBin
   $env:PATH = "$(Join-Path $pgInstall 'lib');$pgBin;$env:PATH"
   $pgArgs = "-D `"$PgData`" -l `"$PgLog`" -o `"-p 5432 -h 127.0.0.1`" start"
-  Start-Process -FilePath $PgCtl -ArgumentList $pgArgs -WindowStyle Hidden -Wait
+  # Sem -Wait: no Windows ele tambem espera os processos filhos (postgres), travando o script.
+  Start-Process -FilePath $PgCtl -ArgumentList $pgArgs -WindowStyle Hidden
 }
 $status.Postgres = Wait-Port 5432 'Postgres' 60
 
