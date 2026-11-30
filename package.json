@@ -20,6 +20,7 @@
     "lint": "eslint .",
     "verify": "corepack pnpm typecheck && corepack pnpm lint && corepack pnpm test && corepack pnpm build",
     "verify:release": "corepack pnpm verify && corepack pnpm audit --audit-level moderate",
+    "release:check": "node scripts/release-check.mjs",
     "format": "prettier --write .",
     "db:generate": "corepack pnpm --filter @bothub/api prisma:generate",
     "db:migrate": "corepack pnpm --filter @bothub/api prisma:migrate",
