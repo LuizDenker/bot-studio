@@ -1384,7 +1384,7 @@
         "operationId": "webhookRun",
         "tags": ["webhooks"],
         "summary": "Dispara uma regra WEBHOOK assinada",
-        "description": "Assinatura HMAC-SHA256 do corpo bruto, enviada em `x-bothub-signature` como `sha256=<hex>`, com `x-bothub-timestamp` em milissegundos (tolerância de 5 minutos). A chave é derivada de `SESSION_SECRET`. A regra precisa estar ativa, com `trigger.type = WEBHOOK`, e o provider deve corresponder ao tipo da regra (ou `generic`).",
+        "description": "Assinatura HMAC-SHA256 do corpo bruto, enviada em `x-bothub-signature` como `sha256=<hex>`, com `x-bothub-timestamp` em milissegundos (tolerância de 5 minutos). A chave é o `WEBHOOK_SECRET` exclusivo (distinto de `SESSION_SECRET`). O payload aceita `jti`, obrigatório em produção e de uso único contra replay. A regra precisa estar ativa, com `trigger.type = WEBHOOK`, e o provider deve corresponder ao tipo da regra (ou `generic`).",
         "security": [],
         "parameters": [
           {
@@ -1407,6 +1407,12 @@
                 "properties": {
                   "ruleId": { "type": "string" },
                   "event": { "type": "string" },
+                  "jti": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 200,
+                    "description": "Identificador único da entrega; obrigatório em produção."
+                  },
                   "data": { "type": "object", "additionalProperties": true }
                 }
               }

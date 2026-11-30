@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type {
   BotRepository,
   RuleRepository,
@@ -9,6 +9,7 @@ import { RULE_TYPES } from '@bothub/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { HttpError } from '../auth/errors';
+import { createInMemoryWebhookReplayGuard, type WebhookReplayGuard } from './webhook-replay';
 
 const TIMESTAMP_TOLERANCE_MS = 5 * 60 * 1000;
 const RULE_PROVIDERS = new Set(RULE_TYPES.map((type) => type.split('.')[0]));
@@ -18,6 +19,8 @@ const webhookPayloadSchema = z.object({
   ruleId: z.string().min(1),
   event: z.string().min(1).max(120).optional(),
   data: z.record(z.string(), z.unknown()).default({}),
+  /** Identificador único da entrega; obrigatório em produção. */
+  jti: z.string().min(8).max(200).optional(),
 });
 
 export interface WebhookRoutesOptions {
@@ -25,8 +28,11 @@ export interface WebhookRoutesOptions {
   rules: RuleRepository;
   runs: RunRepository;
   events?: RunEventRepository;
-  /** Segredo isolado por domínio; por padrão derivado de `SESSION_SECRET`. */
+  /** Segredo exclusivo dos webhooks, distinto de `SESSION_SECRET`. */
   secret: string;
+  /** Em produção, exige `jti` explícito no payload assinado. */
+  requireJti?: boolean;
+  replayGuard?: WebhookReplayGuard;
   enqueueWebhookRun: (input: { runId: string; ruleId: string }) => Promise<void>;
 }
 
@@ -52,6 +58,8 @@ function verifySignature(
 }
 
 export async function webhookRoutes(app: FastifyInstance, options: WebhookRoutesOptions) {
+  const replayGuard = options.replayGuard ?? createInMemoryWebhookReplayGuard();
+
   // Parser escopado a este plugin: as demais rotas continuam recebendo JSON parseado.
   app.addContentTypeParser('application/json', { parseAs: 'buffer' }, (_request, body, done) => {
     done(null, body);
@@ -83,6 +91,17 @@ export async function webhookRoutes(app: FastifyInstance, options: WebhookRoutes
 
     const parsed = webhookPayloadSchema.safeParse(payload);
     if (!parsed.success) throw new HttpError(400, 'Payload inválido');
+
+    if (options.requireJti && !parsed.data.jti) {
+      throw new HttpError(401, 'Identificador da entrega ausente');
+    }
+    // Senders antigos não enviam jti: derivamos um da própria assinatura para
+    // continuar bloqueando a repetição da mesma entrega assinada.
+    const jti =
+      parsed.data.jti ?? createHash('sha256').update(signature).update(rawBody).digest('hex');
+    if (!(await replayGuard.consume(jti))) {
+      throw new HttpError(401, 'Entrega já processada');
+    }
 
     const rule = await options.rules.findById(parsed.data.ruleId);
     if (!rule) throw new HttpError(404, 'Regra não encontrada');

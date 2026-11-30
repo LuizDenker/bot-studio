@@ -11,6 +11,8 @@ export interface OAuthState {
   provider?: ConnectionProvider;
   /** `login` cria sessão no callback; `connect` exige sessão existente. */
   mode?: 'login' | 'connect';
+  /** Nonce de uso único vinculado ao navegador; obrigatório em fluxos de login. */
+  nonce?: string;
 }
 
 export function createPkcePair(): { codeVerifier: string; codeChallenge: string } {

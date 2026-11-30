@@ -67,13 +67,16 @@ export async function healthRoutes(
             : {
                 status: 'error',
                 latencyMs: Date.now() - startedAt,
-                error: 'probe retornou falso',
+                error: 'dependência indisponível',
               };
         } catch (error) {
+          // Detalhes ficam apenas no log interno: a rota é pública e não deve
+          // revelar hosts, portas ou mensagens do Prisma/ioredis.
+          app.log.error({ err: error, probe: name }, 'readiness probe falhou');
           checks[name] = {
             status: 'error',
             latencyMs: Date.now() - startedAt,
-            error: error instanceof Error ? error.message : String(error),
+            error: 'dependência indisponível',
           };
         }
       }),

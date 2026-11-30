@@ -11,6 +11,7 @@ import { loadEncryptionKey } from './auth/crypto';
 import { HttpError } from './auth/errors';
 import type { AppOptions } from './auth/options';
 import { createGoogleOAuthClient, createSpotifyOAuthClient } from './auth/oauth-client';
+import { createInMemoryOAuthNonceStore } from './auth/oauth-nonce';
 import { createPrismaOAuthAccountStore, createPrismaSessionStore } from './auth/stores';
 import { env } from './env';
 import { authRoutes } from './routes/auth';
@@ -111,6 +112,9 @@ export async function buildApp(options: AppOptions = {}) {
     stateSecret: options.stateSecret ?? env.sessionSecret,
     publicBaseUrl: options.publicBaseUrl ?? env.publicBaseUrl,
     cookieSecure: options.cookieSecure ?? (nodeEnv === 'production' || env.publicBaseUrl.startsWith('https://')),
+    allowDevSession:
+      (options.allowDevSession ?? env.devSessionEnabled) && nodeEnv !== 'production',
+    oauthNonceStore: options.oauthNonceStore ?? createInMemoryOAuthNonceStore(),
     users: options.users,
   });
 
@@ -152,7 +156,9 @@ export async function buildApp(options: AppOptions = {}) {
       rules: options.rules,
       runs: options.runs,
       events: options.events,
-      secret: options.webhookSecret ?? env.sessionSecret,
+      secret: options.webhookSecret ?? env.webhookSecret,
+      requireJti: options.webhookRequireJti ?? nodeEnv === 'production',
+      replayGuard: options.webhookReplayGuard,
       enqueueWebhookRun: ({ runId, ruleId }) =>
         options.enqueueManualRun!({ runId, ruleId, trigger: 'WEBHOOK' }),
     });

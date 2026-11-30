@@ -1,6 +1,6 @@
 # Fase 0 — estabilização de segurança e autenticação
 
-Este documento registra as mudanças arquiteturais aplicadas na Fase 0 do roadmap de auditoria. Nenhuma tecnologia foi trocada e nenhuma funcionalidade existente foi removida.
+Este documento registra as mudanças arquiteturais aplicadas na Fase 0 do roadmap de auditoria. Nenhuma tecnologia foi trocada e nenhuma funcionalidade existente foi removida. A Etapa 1 (contenção de segurança) endureceu pontos descritos aqui — ver a última seção.
 
 ## 1. Login real em produção
 
@@ -39,4 +39,16 @@ Este documento registra as mudanças arquiteturais aplicadas na Fase 0 do roadma
 
 ## Verificação
 
-`corepack pnpm verify` (typecheck + lint + test + build) passou: 158 testes aprovados, 2 pulados (testes de integração Redis), 0 erros de lint e build de todas as aplicações concluído.
+`corepack pnpm verify` (typecheck + lint + test + build) passou: 158 testes aprovados, 2 pulados (testes de integração Redis), 0 erros de lint e build de todas as aplicações concluído. Após a Etapa 1: 176 aprovados, 2 pulados.
+
+## Etapa 1 — contenção de segurança (atualização)
+
+- `POST /api/v1/auth/dev-session` agora exige `DEV_SESSION_ENABLED=true` e continua 404 em produção, mesmo se o opt-in for forçado. O Compose não tem mais secrets padrão: `POSTGRES_PASSWORD`, `SESSION_SECRET`, `TOKEN_ENCRYPTION_KEY` e `WEBHOOK_SECRET` vêm obrigatoriamente do `.env`.
+- Os fluxos de login OAuth (`/auth/login/youtube` e `/auth/login/spotify`) geram um nonce de uso único, guardado no cookie `bothub_oauth_nonce` (httpOnly, SameSite=Lax, 10 min) e incluído no `state` assinado. O callback compara em tempo constante, consome o nonce e limpa o cookie; replay e nonce divergente retornam 400.
+- `/feeds/:token/subscriptions.opml` lista apenas assinaturas do bot do token (`listByBot`) e reutiliza o bot já resolvido, sem N+1 e sem vazar tokens de outros bots/usuários.
+- `fetchSafe()` passou a usar `https.request` com `lookup` fixado no IP validado, eliminando a janela de DNS rebinding; redirects são revalidados. A validação de IP bloqueia também documentação, reservas, NAT64 com IPv4 privado, 6to4 e Teredo.
+- Webhooks usam `WEBHOOK_SECRET` exclusivo e payload assinado com `jti` de uso único (obrigatório em produção; em dev, ausência de `jti` é derivada da assinatura para manter compatibilidade). Replay retorna 401.
+- `assertProductionEnv()` exige OAuth, CORS e webhook secret, rejeita placeholders conhecidos, exige `SESSION_SECRET` ≠ `WEBHOOK_SECRET`, URLs https e `DEV_SESSION_ENABLED=false`.
+- `/health/ready` devolve apenas `dependência indisponível`; o erro real segue no log interno do servidor.
+
+Limitação conhecida: os stores de nonce e de `jti` são em memória por processo. Em deployment com múltiplas instâncias, substituí-los por um store compartilhado (Redis) antes de produção.

@@ -119,7 +119,7 @@ describe('feeds públicos', () => {
     expect(track.duration).toBe(180_000);
   });
 
-  it('gera OPML com todas as assinaturas ativas do usuário', async () => {
+  it('gera OPML com todas as assinaturas ativas do bot do token', async () => {
     await ctx.repos.subscriptions.create({
       botId: ctx.bot.id,
       token: 'token-publico-2',
@@ -141,6 +141,43 @@ describe('feeds públicos', () => {
     expect(outlines).toHaveLength(2);
     expect(outlines[0]['@_xmlUrl']).toBe('https://bothub.test/feeds/token-publico-1/rss.xml');
     expect(JSON.stringify(response.body)).not.toContain('token-revogado');
+  });
+
+  it('não expõe tokens de assinaturas de outros bots nem de outros usuários', async () => {
+    const outroBot = await ctx.repos.bots.create({
+      userId: ctx.user.id,
+      name: 'Outro Bot do Mesmo Usuário',
+    });
+    await ctx.repos.subscriptions.create({
+      botId: outroBot.id,
+      token: 'token-outro-bot-mesmo-usuario',
+      format: 'RSS_FEED',
+    });
+
+    const outroUsuario = await ctx.repos.users.findOrCreate('bruno@example.com', 'Bruno');
+    const botDeOutro = await ctx.repos.bots.create({
+      userId: outroUsuario.id,
+      name: 'Bot de Outro Usuário',
+    });
+    await ctx.repos.subscriptions.create({
+      botId: botDeOutro.id,
+      token: 'token-outro-usuario',
+      format: 'RSS_FEED',
+    });
+
+    const response = await ctx.app.inject({
+      method: 'GET',
+      url: '/feeds/token-publico-1/subscriptions.opml',
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.body).toContain('token-publico-1');
+    expect(response.body).not.toContain('token-outro-bot-mesmo-usuario');
+    expect(response.body).not.toContain('token-outro-usuario');
+    const parsed = parser.parse(response.body).opml.body.outline;
+    const outlines = Array.isArray(parsed) ? parsed : [parsed];
+    expect(outlines).toHaveLength(1);
+    expect(outlines[0]['@_xmlUrl']).toBe('https://bothub.test/feeds/token-publico-1/rss.xml');
   });
 
   it('nega token desconhecido e token revogado', async () => {

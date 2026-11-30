@@ -121,7 +121,13 @@ function sign(rawBody: string, timestamp = String(Date.now()), value = secret): 
 }
 
 function payload(overrides: Record<string, unknown> = {}): string {
-  return JSON.stringify({ ruleId: 'rule-1', event: 'novo-video', data: { id: 'abc' }, ...overrides });
+  return JSON.stringify({
+    ruleId: 'rule-1',
+    event: 'novo-video',
+    data: { id: 'abc' },
+    jti: 'entrega-unica-0001',
+    ...overrides,
+  });
 }
 
 async function injectWebhook(
@@ -247,12 +253,14 @@ describe('webhooks assinados', () => {
     expect(wrongProvider.statusCode).toBe(400);
 
     rules.set('rule-1', { ...rules.get('rule-1')!, trigger: { type: 'CRON', cron: '0 9 * * *' } });
-    const cronRule = await injectWebhook(app, payload(), { provider: 'generic' });
+    const cronRule = await injectWebhook(app, payload({ jti: 'entrega-cron-0001' }), {
+      provider: 'generic',
+    });
     expect(cronRule.statusCode).toBe(409);
 
     rules.set('rule-1', { ...rules.get('rule-1')!, trigger: { type: 'WEBHOOK' } });
     bots.set('bot-1', { ...bots.get('bot-1')!, enabled: false });
-    const disabledBot = await injectWebhook(app, payload());
+    const disabledBot = await injectWebhook(app, payload({ jti: 'entrega-bot-off-0001' }));
     expect(disabledBot.statusCode).toBe(409);
 
     expect(enqueue).not.toHaveBeenCalled();
@@ -261,5 +269,57 @@ describe('webhooks assinados', () => {
   it('aceita o provider generic para qualquer tipo de regra', async () => {
     const response = await injectWebhook(app, payload(), { provider: 'generic' });
     expect(response.statusCode).toBe(202);
+  });
+
+  it('rejeita replay da mesma entrega assinada', async () => {
+    const raw = payload();
+    const first = await injectWebhook(app, raw);
+    expect(first.statusCode).toBe(202);
+
+    const replay = await injectWebhook(app, raw);
+    expect(replay.statusCode).toBe(401);
+    expect(replay.json()).toMatchObject({ error: 'Entrega já processada' });
+    expect(enqueue).toHaveBeenCalledTimes(1);
+    expect(runs.size).toBe(1);
+  });
+
+  it('aceita jtis distintos para entregas de mesmo conteúdo', async () => {
+    const first = await injectWebhook(app, payload({ jti: 'entrega-unica-0002' }));
+    const second = await injectWebhook(app, payload({ jti: 'entrega-unica-0003' }));
+    expect(first.statusCode).toBe(202);
+    expect(second.statusCode).toBe(202);
+    expect(runs.size).toBe(2);
+  });
+
+  it('exige jti explícito em produção', async () => {
+    const productionApp = await buildApp({
+      logger: false,
+      bots: botsRepo,
+      rules: rulesRepo,
+      runs: runsRepo,
+      events: eventsRepo,
+      enqueueManualRun: enqueue,
+      webhookSecret: secret,
+      nodeEnv: 'production',
+    });
+    try {
+      const withoutJti = await injectWebhook(productionApp, payload({ jti: undefined }));
+      expect(withoutJti.statusCode).toBe(401);
+      expect(withoutJti.json()).toMatchObject({ error: 'Identificador da entrega ausente' });
+
+      const withJti = await injectWebhook(productionApp, payload({ jti: 'entrega-unica-0004' }));
+      expect(withJti.statusCode).toBe(202);
+    } finally {
+      await productionApp.close();
+    }
+  });
+
+  it('não aceita assinatura gerada com SESSION_SECRET', async () => {
+    const raw = payload();
+    const response = await injectWebhook(app, raw, {
+      signature: sign(raw, undefined, 'dev-only-change-me'),
+    });
+    expect(response.statusCode).toBe(401);
+    expect(runs.size).toBe(0);
   });
 });

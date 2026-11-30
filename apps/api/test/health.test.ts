@@ -1,3 +1,4 @@
+import { Writable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app';
 
@@ -55,9 +56,38 @@ describe('GET /health/ready', () => {
     expect(response.statusCode).toBe(503);
     expect(body.status).toBe('degraded');
     expect(body.checks.database).toMatchObject({ status: 'ok' });
-    expect(body.checks.redis).toMatchObject({ status: 'error', error: 'redis down' });
+    expect(body.checks.redis).toMatchObject({ status: 'error', error: 'dependência indisponível' });
+    expect(response.body).not.toContain('redis down');
 
     await app.close();
+  });
+
+  it('registra o erro interno no log sem expor a mensagem na resposta', async () => {
+    const lines: string[] = [];
+    const stream = new Writable({
+      write(chunk, _encoding, callback) {
+        lines.push(chunk.toString());
+        callback();
+      },
+    });
+    const app = await buildApp({
+      logger: { level: 'error', stream },
+      readinessProbes: {
+        database: async () => {
+          throw new Error('postgres://segredo@host-interno:5432');
+        },
+      },
+    });
+
+    try {
+      const response = await app.inject({ method: 'GET', url: '/health/ready' });
+      expect(response.statusCode).toBe(503);
+      expect(response.body).not.toContain('host-interno');
+      expect(response.body).not.toContain('postgres://');
+      expect(lines.join('')).toContain('postgres://segredo@host-interno:5432');
+    } finally {
+      await app.close();
+    }
   });
 
   it('também marca fallback quando o probe retorna falso', async () => {
@@ -71,7 +101,7 @@ describe('GET /health/ready', () => {
     expect(response.statusCode).toBe(503);
     expect(response.json()).toMatchObject({
       status: 'degraded',
-      checks: { database: { status: 'error', error: 'probe retornou falso' } },
+      checks: { database: { status: 'error', error: 'dependência indisponível' } },
     });
 
     await app.close();

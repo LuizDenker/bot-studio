@@ -4,7 +4,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: bot
-      POSTGRES_PASSWORD: bot
+      POSTGRES_PASSWORD: '${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env}'
       POSTGRES_DB: bothub
     ports:
       - '5432:5432'
@@ -35,12 +35,14 @@ services:
       context: .
       dockerfile: apps/api/Dockerfile
     environment:
-      DATABASE_URL: postgresql://bot:bot@postgres:5432/bothub
+      DATABASE_URL: 'postgresql://bot:${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env}@postgres:5432/bothub'
       REDIS_URL: redis://redis:6379
       API_PORT: 3001
       PUBLIC_BASE_URL: '${PUBLIC_BASE_URL:-http://localhost:3000}'
       CORS_ORIGIN: '${CORS_ORIGIN:-http://localhost:3000}'
       NODE_ENV: development
+      DEV_SESSION_ENABLED: '${DEV_SESSION_ENABLED:-false}'
+      WEBHOOK_SECRET: '${WEBHOOK_SECRET:?Defina WEBHOOK_SECRET no .env}'
       OTEL_EXPORTER_OTLP_ENDPOINT: '${OTEL_EXPORTER_OTLP_ENDPOINT:-}'
       OTEL_SERVICE_NAME: '${OTEL_SERVICE_NAME:-bothub-api}'
       YOUTUBE_CLIENT_ID: '${YOUTUBE_CLIENT_ID:-}'
@@ -50,8 +52,8 @@ services:
       SPOTIFY_CLIENT_ID: '${SPOTIFY_CLIENT_ID:-}'
       SPOTIFY_CLIENT_SECRET: '${SPOTIFY_CLIENT_SECRET:-}'
       SPOTIFY_REDIRECT_URI: '${SPOTIFY_REDIRECT_URI:-http://localhost:3000/api/v1/auth/spotify/callback}'
-      TOKEN_ENCRYPTION_KEY: '${TOKEN_ENCRYPTION_KEY:-MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}'
-      SESSION_SECRET: '${SESSION_SECRET:-dev-only-change-this-secret-with-at-least-32-chars}'
+      TOKEN_ENCRYPTION_KEY: '${TOKEN_ENCRYPTION_KEY:?Defina TOKEN_ENCRYPTION_KEY no .env}'
+      SESSION_SECRET: '${SESSION_SECRET:?Defina SESSION_SECRET no .env}'
       PODCAST_INDEX_API_KEY: '${PODCAST_INDEX_API_KEY:-}'
       PODCAST_INDEX_API_SECRET: '${PODCAST_INDEX_API_SECRET:-}'
       S3_ENDPOINT: '${S3_ENDPOINT:-}'
@@ -78,9 +80,10 @@ services:
       dockerfile: apps/api/Dockerfile
     command: ['pnpm', 'worker']
     environment:
-      DATABASE_URL: postgresql://bot:bot@postgres:5432/bothub
+      DATABASE_URL: 'postgresql://bot:${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env}@postgres:5432/bothub'
       REDIS_URL: redis://redis:6379
       PUBLIC_BASE_URL: '${PUBLIC_BASE_URL:-http://localhost:3000}'
+      WEBHOOK_SECRET: '${WEBHOOK_SECRET:?Defina WEBHOOK_SECRET no .env}'
       YOUTUBE_DAILY_QUOTA: '10000'
       WORKER_CONCURRENCY: '5'
       RULE_LOCK_TTL_MS: '600000'
@@ -94,8 +97,8 @@ services:
       SPOTIFY_CLIENT_ID: '${SPOTIFY_CLIENT_ID:-}'
       SPOTIFY_CLIENT_SECRET: '${SPOTIFY_CLIENT_SECRET:-}'
       SPOTIFY_REDIRECT_URI: '${SPOTIFY_REDIRECT_URI:-http://localhost:3000/api/v1/auth/spotify/callback}'
-      TOKEN_ENCRYPTION_KEY: '${TOKEN_ENCRYPTION_KEY:-MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}'
-      SESSION_SECRET: '${SESSION_SECRET:-dev-only-change-this-secret-with-at-least-32-chars}'
+      TOKEN_ENCRYPTION_KEY: '${TOKEN_ENCRYPTION_KEY:?Defina TOKEN_ENCRYPTION_KEY no .env}'
+      SESSION_SECRET: '${SESSION_SECRET:?Defina SESSION_SECRET no .env}'
       PODCAST_INDEX_API_KEY: '${PODCAST_INDEX_API_KEY:-}'
       PODCAST_INDEX_API_SECRET: '${PODCAST_INDEX_API_SECRET:-}'
       S3_ENDPOINT: '${S3_ENDPOINT:-}'

@@ -23,6 +23,7 @@ async function setup() {
     items: repos.items,
     subscriptions: repos.subscriptions,
     targets: repos.targets,
+    allowDevSession: true,
     enqueueManualRun,
   });
   const user = await repos.users.findOrCreate('ana@example.com', 'Ana');

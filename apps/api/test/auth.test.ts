@@ -31,6 +31,7 @@ async function setup(overrides: AppOptions = {}) {
     stateSecret: STATE_SECRET,
     publicBaseUrl: 'http://localhost:3000',
     cookieSecure: false,
+    allowDevSession: true,
     ...overrides,
   });
   const cookie = await createSessionToken(sessionStore, 'user-1');
@@ -50,6 +51,12 @@ afterEach(async () => {
 
 function authHeaders() {
   return { cookies: { bothub_session: ctx.cookie } };
+}
+
+function getNonceCookie(response: { cookies: Array<{ name: string; value: string }> }): string {
+  const cookie = response.cookies.find((entry) => entry.name === 'bothub_oauth_nonce');
+  if (!cookie?.value) throw new Error('cookie de nonce OAuth ausente');
+  return cookie.value;
 }
 
 async function startFlow(): Promise<string> {
@@ -97,20 +104,70 @@ describe('sessão', () => {
       await local.app.close();
     }
   });
+
+  it('exige opt-in explícito mesmo fora de produção', async () => {
+    const local = await setup({ allowDevSession: false });
+    try {
+      const response = await local.app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/dev-session',
+        payload: { userId: 'user-2' },
+      });
+      expect(response.statusCode).toBe(404);
+    } finally {
+      await local.app.close();
+    }
+  });
+
+  it('mantém 404 em produção mesmo se o opt-in for forçado', async () => {
+    const local = await setup({ nodeEnv: 'production', allowDevSession: true });
+    try {
+      const response = await local.app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/dev-session',
+        payload: { userId: 'user-2' },
+      });
+      expect(response.statusCode).toBe(404);
+    } finally {
+      await local.app.close();
+    }
+  });
 });
 
 describe('Login via OAuth', () => {
-  it('inicia o login sem sessão prévia com state de login e escopos de identidade', async () => {
+  it('inicia o login sem sessão prévia com state de login, nonce e escopos de identidade', async () => {
     const response = await ctx.app.inject({ method: 'GET', url: '/api/v1/auth/login/youtube' });
     expect(response.statusCode).toBe(302);
     const location = response.headers.location as string;
     const state = decodeState(new URL(location).searchParams.get('state') as string, STATE_SECRET);
     expect(state.mode).toBe('login');
     expect(state.userId).toBeUndefined();
+    expect(state.nonce).toBe(getNonceCookie(response));
+    const nonceCookie = response.cookies.find((entry) => entry.name === 'bothub_oauth_nonce');
+    expect(nonceCookie?.httpOnly).toBe(true);
+    expect(nonceCookie?.sameSite).toBe('Lax');
     expect(new URL(location).searchParams.get('scope')).toContain('email');
   });
 
   it('emite sessão e salva token no callback de login', async () => {
+    const start = await ctx.app.inject({ method: 'GET', url: '/api/v1/auth/login/youtube' });
+    const state = new URL(start.headers.location as string).searchParams.get('state');
+    const nonce = getNonceCookie(start);
+    const response = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/v1/oauth/youtube/callback?code=auth-code&state=${encodeURIComponent(state as string)}`,
+      cookies: { bothub_oauth_nonce: nonce },
+    });
+
+    expect(response.statusCode).toBe(302);
+    expect(response.headers.location).toBe('http://localhost:3000/bots');
+    expect(String(response.headers['set-cookie'])).toContain('bothub_session=');
+    expect(response.cookies.find((entry) => entry.name === 'bothub_oauth_nonce')?.value).toBe('');
+    const account = await ctx.oauthStore.find('login-user-1', 'YOUTUBE');
+    expect(account?.providerUserId).toBe('google-provider-user');
+  });
+
+  it('rejeita callback de login sem o cookie de nonce do navegador', async () => {
     const start = await ctx.app.inject({ method: 'GET', url: '/api/v1/auth/login/youtube' });
     const state = new URL(start.headers.location as string).searchParams.get('state');
     const response = await ctx.app.inject({
@@ -118,11 +175,36 @@ describe('Login via OAuth', () => {
       url: `/api/v1/oauth/youtube/callback?code=auth-code&state=${encodeURIComponent(state as string)}`,
     });
 
-    expect(response.statusCode).toBe(302);
-    expect(response.headers.location).toBe('http://localhost:3000/bots');
-    expect(String(response.headers['set-cookie'])).toContain('bothub_session=');
-    const account = await ctx.oauthStore.find('login-user-1', 'YOUTUBE');
-    expect(account?.providerUserId).toBe('google-provider-user');
+    expect(response.statusCode).toBe(400);
+    expect(await ctx.oauthStore.find('login-user-1', 'YOUTUBE')).toBeNull();
+  });
+
+  it('rejeita callback de login com nonce divergente do state', async () => {
+    const start = await ctx.app.inject({ method: 'GET', url: '/api/v1/auth/login/youtube' });
+    const state = new URL(start.headers.location as string).searchParams.get('state');
+    const other = await ctx.app.inject({ method: 'GET', url: '/api/v1/auth/login/youtube' });
+    const response = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/v1/oauth/youtube/callback?code=auth-code&state=${encodeURIComponent(state as string)}`,
+      cookies: { bothub_oauth_nonce: getNonceCookie(other) },
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(await ctx.oauthStore.find('login-user-1', 'YOUTUBE')).toBeNull();
+  });
+
+  it('impede replay do mesmo nonce de login', async () => {
+    const start = await ctx.app.inject({ method: 'GET', url: '/api/v1/auth/login/youtube' });
+    const state = new URL(start.headers.location as string).searchParams.get('state');
+    const nonce = getNonceCookie(start);
+    const url = `/api/v1/oauth/youtube/callback?code=auth-code&state=${encodeURIComponent(state as string)}`;
+
+    const first = await ctx.app.inject({ method: 'GET', url, cookies: { bothub_oauth_nonce: nonce } });
+    expect(first.statusCode).toBe(302);
+
+    const replay = await ctx.app.inject({ method: 'GET', url, cookies: { bothub_oauth_nonce: nonce } });
+    expect(replay.statusCode).toBe(400);
+    expect(replay.json()).toMatchObject({ error: expect.stringContaining('já utilizado') });
   });
 
   it('também permite login via Spotify', async () => {
@@ -135,6 +217,7 @@ describe('Login via OAuth', () => {
       const callback = await local.app.inject({
         method: 'GET',
         url: `/api/v1/auth/spotify/callback?code=spotify-code&state=${encodeURIComponent(state as string)}`,
+        cookies: { bothub_oauth_nonce: getNonceCookie(start) },
       });
       expect(callback.statusCode).toBe(302);
       expect(callback.headers.location).toBe('http://localhost:3000/bots');

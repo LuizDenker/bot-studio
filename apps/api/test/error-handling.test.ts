@@ -3,7 +3,7 @@ import { buildApp } from '../src/app';
 
 describe('tratamento de erros HTTP', () => {
   it('responde 400 para JSON inválido em vez de 500', async () => {
-    const app = await buildApp({ logger: false });
+    const app = await buildApp({ logger: false, allowDevSession: true });
 
     const response = await app.inject({
       method: 'POST',

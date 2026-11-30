@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { UserRepository } from '@bothub/core';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { decryptSecret, encryptSecret } from '../auth/crypto';
@@ -9,7 +9,8 @@ import {
   type OAuthTokens,
   resolveOAuthClient,
 } from '../auth/oauth-client';
-import { createPkcePair, decodeState, encodeState } from '../auth/pkce';
+import type { OAuthNonceStore } from '../auth/oauth-nonce';
+import { createPkcePair, decodeState, encodeState, type OAuthState } from '../auth/pkce';
 import type {
   ConnectionProvider,
   OAuthAccountRecord,
@@ -28,10 +29,15 @@ export interface AuthRoutesOptions {
   stateSecret: string;
   publicBaseUrl: string;
   cookieSecure: boolean;
+  allowDevSession: boolean;
+  oauthNonceStore: OAuthNonceStore;
   users?: UserRepository;
 }
 
 const SESSION_COOKIE = 'bothub_session';
+/** Cookie de curta duração que vincula o fluxo de login ao navegador que o iniciou. */
+const OAUTH_NONCE_COOKIE = 'bothub_oauth_nonce';
+const OAUTH_NONCE_TTL_SEC = 10 * 60;
 const YOUTUBE_SCOPES = [
   'https://www.googleapis.com/auth/youtube',
   'https://www.googleapis.com/auth/youtube.readonly',
@@ -158,11 +164,50 @@ export async function authRoutes(app: FastifyInstance, options: AuthRoutesOption
     reply.redirect(`${options.publicBaseUrl}/bots`);
   }
 
+  async function issueLoginNonce(reply: FastifyReply): Promise<string> {
+    const nonce = await options.oauthNonceStore.create();
+    reply.setCookie(OAUTH_NONCE_COOKIE, nonce, {
+      httpOnly: true,
+      secure: options.cookieSecure,
+      sameSite: 'lax',
+      path: '/',
+      maxAge: OAUTH_NONCE_TTL_SEC,
+    });
+    return nonce;
+  }
+
+  async function consumeLoginNonce(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    state: OAuthState,
+  ): Promise<void> {
+    const cookieNonce = request.cookies[OAUTH_NONCE_COOKIE];
+    if (!state.nonce || !cookieNonce) {
+      throw new HttpError(400, 'Estado OAuth inválido');
+    }
+
+    const fromState = Buffer.from(state.nonce);
+    const fromCookie = Buffer.from(cookieNonce);
+    if (
+      fromState.length !== fromCookie.length ||
+      !timingSafeEqual(fromState, fromCookie)
+    ) {
+      throw new HttpError(400, 'Estado OAuth inválido');
+    }
+
+    const consumed = await options.oauthNonceStore.consume(cookieNonce);
+    if (!consumed) {
+      throw new HttpError(400, 'Estado OAuth já utilizado ou expirado');
+    }
+    reply.clearCookie(OAUTH_NONCE_COOKIE, { path: '/' });
+  }
+
   // Login real: o próprio OAuth emite a sessão, sem depender da rota de desenvolvimento.
   app.get('/auth/login/youtube', async (_request, reply) => {
     const { codeVerifier, codeChallenge } = createPkcePair();
+    const nonce = await issueLoginNonce(reply);
     const state = encodeState(
-      { codeVerifier, ts: Date.now(), provider: 'YOUTUBE', mode: 'login' },
+      { codeVerifier, ts: Date.now(), provider: 'YOUTUBE', mode: 'login', nonce },
       options.stateSecret,
     );
     const url = options.oauthClientFactory('YOUTUBE').generateAuthUrl({
@@ -175,8 +220,9 @@ export async function authRoutes(app: FastifyInstance, options: AuthRoutesOption
 
   app.get('/auth/login/spotify', async (_request, reply) => {
     const { codeVerifier, codeChallenge } = createPkcePair();
+    const nonce = await issueLoginNonce(reply);
     const state = encodeState(
-      { codeVerifier, ts: Date.now(), provider: 'SPOTIFY', mode: 'login' },
+      { codeVerifier, ts: Date.now(), provider: 'SPOTIFY', mode: 'login', nonce },
       options.stateSecret,
     );
     const url = spotifyClient().generateAuthUrl({
@@ -212,6 +258,9 @@ export async function authRoutes(app: FastifyInstance, options: AuthRoutesOption
     const state = decodeState(query.state, options.stateSecret);
     if (state.provider && state.provider !== 'YOUTUBE') {
       throw new HttpError(400, 'Estado OAuth de outro provider');
+    }
+    if (state.mode === 'login') {
+      await consumeLoginNonce(request, reply, state);
     }
 
     const client = options.oauthClientFactory('YOUTUBE');
@@ -285,6 +334,9 @@ export async function authRoutes(app: FastifyInstance, options: AuthRoutesOption
     const state = decodeState(query.state, options.stateSecret);
     if (state.provider !== 'SPOTIFY') {
       throw new HttpError(400, 'Estado OAuth de outro provider');
+    }
+    if (state.mode === 'login') {
+      await consumeLoginNonce(request, reply, state);
     }
 
     const client = spotifyClient();
@@ -381,9 +433,11 @@ export async function authRoutes(app: FastifyInstance, options: AuthRoutesOption
     return reply.code(204).send();
   });
 
-  // Helper de sessão para desenvolvimento local; desabilitado em produção.
+  // Helper de sessão para desenvolvimento local: exige opt-in explícito e nunca roda em produção.
   app.post('/auth/dev-session', async (request, reply) => {
-    if (options.nodeEnv === 'production') throw new HttpError(404, 'Rota indisponível');
+    if (options.nodeEnv === 'production' || !options.allowDevSession) {
+      throw new HttpError(404, 'Rota indisponível');
+    }
     const body = request.body as { userId?: string; email?: string };
     let userId = body?.userId;
     if (!userId && body?.email) {

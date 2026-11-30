@@ -12,6 +12,8 @@ import type {
 import type { TriggerType } from '@bothub/shared';
 import type { FastifyServerOptions } from 'fastify';
 import type { OAuthClientFactory } from './oauth-client';
+import type { OAuthNonceStore } from './oauth-nonce';
+import type { WebhookReplayGuard } from '../routes/webhook-replay';
 import type { OAuthAccountStore, SessionStore } from './stores';
 
 export interface AppOptions {
@@ -26,6 +28,10 @@ export interface AppOptions {
   stateSecret?: string;
   publicBaseUrl?: string;
   cookieSecure?: boolean;
+  /** Habilita explicitamente `/auth/dev-session`; nunca efetivo em produção. */
+  allowDevSession?: boolean;
+  /** Store de nonces anti-CSRF do login OAuth. */
+  oauthNonceStore?: OAuthNonceStore;
   bots?: BotRepository;
   rules?: RuleRepository;
   runs?: RunRepository;
@@ -41,5 +47,7 @@ export interface AppOptions {
     trigger?: TriggerType;
   }) => Promise<void>;
   webhookSecret?: string;
+  webhookRequireJti?: boolean;
+  webhookReplayGuard?: WebhookReplayGuard;
   readinessProbes?: Record<string, () => Promise<boolean> | boolean>;
 }

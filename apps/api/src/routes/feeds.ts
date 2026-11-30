@@ -144,18 +144,15 @@ export async function feedsRoutes(app: FastifyInstance, options: FeedsRoutesOpti
   app.get('/feeds/:token/subscriptions.opml', async (request, reply) => {
     const { token } = request.params as TokenParams;
     const { bot } = await resolve(token!);
-    const all = await options.subscriptions.listByUser(bot.userId);
-    const outlines = await Promise.all(
-      all
-        .filter((entry) => !entry.revoked)
-        .map(async (entry) => {
-          const owner = await options.bots.findById(entry.botId);
-          return {
-            title: owner?.name ?? 'Feed',
-            xmlUrl: `${baseUrl}${feedPath('RSS_FEED', entry.token)}`,
-          };
-        }),
-    );
+    // O token é credencial de um único bot: a exportação não pode revelar tokens de
+    // assinaturas de outros bots do mesmo usuário (ou de outros usuários).
+    const all = await options.subscriptions.listByBot(bot.id);
+    const outlines = all
+      .filter((entry) => !entry.revoked)
+      .map((entry) => ({
+        title: bot.name,
+        xmlUrl: `${baseUrl}${feedPath('RSS_FEED', entry.token)}`,
+      }));
 
     return sendCached(request, reply, {
       body: toOPML(outlines, {
