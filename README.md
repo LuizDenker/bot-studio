@@ -6,8 +6,9 @@ Plataforma para criar, publicar e executar bots de curadoria que adicionam músi
 
 - [`docs/ESPECIFICACAO_TECNICA.md`](docs/ESPECIFICACAO_TECNICA.md) — especificação completa: stack, domínio, schema Prisma, contratos de API, pipeline de workers, integrações (YouTube Data API v3, Podcast Index, iTunes, RSS/OPML, M3U/XSPF), segurança, estrutura do monorepo e 9 prompts prontos para executar no OpenCode.
 - [`docs/FASE_0_SEGURANCA.md`](docs/FASE_0_SEGURANCA.md) — mudanças arquiteturais da Fase 0 (login OAuth real, isolamento cross-tenant, cookies e hardening de dependências).
+- [`docs/CHECKLIST_PRODUCAO.md`](docs/CHECKLIST_PRODUCAO.md) — auditoria final e checklist de release (Etapa 3): pré-deploy, smoke tests, monitoramento e rollback.
 - `.env.example` — variáveis de ambiente necessárias.
-- **Fases 1 a 9 e Fase 0 de segurança** implementadas: monorepo pnpm, Fastify 5, Prisma, BullMQ, Next.js, Docker Compose, Vitest, domínio, OAuth YouTube/Spotify, providers de descoberta, workers, formatos de saída, frontend do hub, estúdio visual, timeline de execuções, documentação OpenAPI/Swagger UI e hardening de autenticação/dependências.
+- **Fases 1 a 9, Fase 0 de segurança e Etapas 1 a 3 de auditoria** implementadas: monorepo pnpm, Fastify 5, Prisma, BullMQ, Next.js, Docker Compose, Vitest, domínio, OAuth YouTube/Spotify, providers de descoberta, workers, formatos de saída, frontend do hub, estúdio visual, timeline de execuções, documentação OpenAPI/Swagger UI, contenção de segurança, integridade/concorrência e checklist de release.
 
 ## Começando
 
@@ -54,7 +55,7 @@ A telemetria é opcional: cada evento do motor gera um span com `ruleId`/`runId`
 corepack pnpm verify
 ```
 
-O comando roda `typecheck`, `lint`, `test` e `build` em sequência. O mesmo conjunto é executado por `.github/workflows/ci.yml` em Node 22 + pnpm 12.23.0, com `prisma generate` antes do typecheck e `pnpm test:ci` para saída verbosa dos testes.
+O comando roda `typecheck`, `lint`, `test` e `build` em sequência. Para incluir a auditoria de dependências, use `corepack pnpm verify:release`. O mesmo conjunto (com `pnpm audit --audit-level moderate`) é executado por `.github/workflows/ci.yml` em Node 22 + pnpm 12.23.0, com `prisma generate` antes do typecheck e `pnpm test:ci` para saída verbosa dos testes.
 
 ### Etapa 2 — integridade e concorrência
 

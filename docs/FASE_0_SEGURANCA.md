@@ -1,6 +1,6 @@
 # Fase 0 — estabilização de segurança e autenticação
 
-Este documento registra as mudanças arquiteturais aplicadas na Fase 0 do roadmap de auditoria. Nenhuma tecnologia foi trocada e nenhuma funcionalidade existente foi removida. As Etapas 1 (contenção de segurança) e 2 (integridade de dados e concorrência) endureceram pontos descritos aqui — ver as últimas seções.
+Este documento registra as mudanças arquiteturais aplicadas na Fase 0 do roadmap de auditoria. Nenhuma tecnologia foi trocada e nenhuma funcionalidade existente foi removida. As Etapas 1 (contenção de segurança), 2 (integridade de dados e concorrência) e 3 (auditoria final e release) endureceram pontos descritos aqui — ver as últimas seções.
 
 ## 1. Login real em produção
 
@@ -63,3 +63,10 @@ Este documento registra as mudanças arquiteturais aplicadas na Fase 0 do roadma
 - `Run + RunEvent + RunOutbox` são gravados em uma única transação Prisma antes do `enqueue`. Se o enqueue falhar, a intenção permanece `PENDING` para republicação; se a transação falhar, nada é gravado. O `jobId` do BullMQ é o `outboxId`, tornando o disparo idempotente.
 - `reconcilePendingOccurrences()` investiga apenas reservas órfãs e **nunca reenvia** efeitos de resultado indeterminado: confirma somente quando `TargetAdapter.check()` prova que o efeito existe; caso contrário marca `FAILED` para intervenção humana. A varredura roda no worker com intervalo configurável.
 - Rate limit HTTP usa o store Redis compartilhado quando injetado, mantendo fallback em memória somente em testes/embeds. Feeds/OPML e listagem de assinaturas passaram a ter limites explícitos; runs/events usam paginação por cursor (`limit` + `cursor`, `nextCursor`, `hasMore`).
+
+## Etapa 3 — auditoria final e release (atualização)
+
+- `package.json` expõe `verify:release` (verify + `pnpm audit --audit-level moderate`) e o CI passou a rodar a auditoria de dependências após o build; nenhuma vulnerabilidade foi encontrada.
+- Novo teste `apps/api/test/release-audit.test.ts` confirma que a query string não entra no log (`code`/`state` redacionados), que `/health/ready` não devolve host/credencial de dependência ao cliente e que `dev-session` continua 404 em produção mesmo com opt-in forçado.
+- Novo teste E2E `apps/api/test/e2e-release.test.ts` cobre a jornada HTTP completa (`dev-session → catálogo/clone → run → eventos → assinatura/feed → revogação`) com execução real do motor em repositórios em memória, mais bloqueio 403 para segundo usuário em todos os recursos do bot.
+- `docs/CHECKLIST_PRODUCAO.md` documenta pré-deploy, deploy, smoke tests, monitoramento de outbox/occurrences/trava/cota, rollback e matriz de auditoria. Nenhum acesso, migração ou deploy em produção foi feito nesta etapa.
