@@ -8,7 +8,7 @@ Plataforma para criar, publicar e executar bots de curadoria que adicionam músi
 - [`docs/FASE_0_SEGURANCA.md`](docs/FASE_0_SEGURANCA.md) — mudanças arquiteturais da Fase 0 (login OAuth real, isolamento cross-tenant, cookies e hardening de dependências).
 - [`docs/CHECKLIST_PRODUCAO.md`](docs/CHECKLIST_PRODUCAO.md) — auditoria final e checklist de release (Etapa 3): pré-deploy, smoke tests, monitoramento e rollback.
 - `.env.example` — variáveis de ambiente necessárias.
-- **Fases 1 a 9, Fase 0 de segurança e Etapas 1 a 5 de auditoria** implementadas: monorepo pnpm, Fastify 5, Prisma, BullMQ, Next.js, Docker Compose, Vitest, domínio, OAuth YouTube/Spotify, providers de descoberta, workers, formatos de saída, frontend do hub, estúdio visual, timeline de execuções, documentação OpenAPI/Swagger UI, contenção de segurança, integridade/concorrência, checklist de release, observabilidade com `/metrics` e checagem de release local.
+- **Fases 1 a 9, Fase 0 de segurança e Etapas 1 a 6 de auditoria/design** implementadas: monorepo pnpm, Fastify 5, Prisma, BullMQ, Next.js, Docker Compose, Vitest, domínio, OAuth YouTube/Spotify, providers de descoberta, workers, formatos de saída, frontend do hub, estúdio visual, timeline de execuções, documentação OpenAPI/Swagger UI, contenção de segurança, integridade/concorrência, checklist de release, observabilidade com `/metrics`, checagem de release local e vitrine com halo/voz por personalidade.
 
 ## Começando
 

@@ -20,4 +20,13 @@ describe('elenco de esferas', () => {
     expect(SPHERE_PALETTES[first.palette]).toBeDefined();
     expect(first.voice.length).toBeGreaterThan(0);
   });
+
+  it('nunca produz índice negativo, mesmo em seeds adversariais', () => {
+    for (let index = 0; index < 200; index += 1) {
+      const personality = resolveSpherePersonality(`seed-${index}`, `kind-${index}`);
+      expect(SPHERE_PALETTES[personality.palette]).toBeDefined();
+      expect(personality.face).toBeDefined();
+      expect(personality.voice.length).toBeGreaterThan(0);
+    }
+  });
 });

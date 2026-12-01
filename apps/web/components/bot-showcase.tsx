@@ -1,11 +1,20 @@
 'use client';
 
+import { SPHERE_PALETTES, resolveSpherePersonality } from '@bothub/shared';
 import { ArrowRight, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+} from 'react';
 import { BotAvatar } from './bot-avatar';
 import { Button, buttonVariants } from './ui/button';
+import { showcaseVoice, stageSignature, tabKeyIndex } from '@/lib/showcase';
+import { type PresetDTO } from '@/lib/types';
 import { cn } from '@/lib/utils';
-import { CATEGORY_LABELS, FORMAT_LABELS, type PresetDTO } from '@/lib/types';
 
 const index = (value: number) => String(value).padStart(2, '0');
 
@@ -49,16 +58,7 @@ export function BotShowcase({
   );
 
   function onBubbleKeyDown(event: KeyboardEvent<HTMLButtonElement>, position: number) {
-    let next: number | null = null;
-    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
-      next = (position + 1) % presets.length;
-    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
-      next = (position - 1 + presets.length) % presets.length;
-    } else if (event.key === 'Home') {
-      next = 0;
-    } else if (event.key === 'End') {
-      next = presets.length - 1;
-    }
+    const next = tabKeyIndex(event.key, position, presets.length);
     if (next !== null) {
       event.preventDefault();
       select(next);
@@ -68,70 +68,88 @@ export function BotShowcase({
   const active = presets[activeIndex] ?? presets[0];
   if (!active) return null;
 
-  const pending = pendingSlug === active.slug;
-  const outputs = active.formats.map((format) => FORMAT_LABELS[format]).join(' · ') || '—';
-  const ruleTypes = active.ruleTypes.join(', ') || '—';
+  // O clone é global: trocar de esfera durante a mutação não esconde o estado.
+  const pendingPreset = pendingSlug ? presets.find((preset) => preset.slug === pendingSlug) : undefined;
+  const pending = Boolean(pendingSlug);
+  const pendingHere = pendingPreset?.id === active.id;
+  const voice = showcaseVoice(active);
+  const signature = stageSignature(active);
+  const personality =
+    active.personality ?? resolveSpherePersonality(active.slug, active.ruleTypes[0] ?? active.category);
+  const palette = SPHERE_PALETTES[personality.palette];
+  const stageOrbStyle = {
+    '--bot-glow': palette.glow,
+    '--bot-rim': palette.rim,
+    '--bot-light': palette.light,
+  } as CSSProperties;
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
       {/* A faixa vem primeiro na árvore (tablist → tabpanel); CSS mantém o palco acima. */}
-      <div
-        className="bubble-rail order-2"
-        role="tablist"
-        aria-label="Selecionar modelo da vitrine"
-      >
-        {presets.map((preset, position) => {
-          const isActive = preset.id === active.id;
-          return (
-            <button
-              key={preset.id}
-              id={`bubble-${preset.id}`}
-              ref={(node) => {
-                bubbles.current[position] = node;
-              }}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              aria-controls="stage-panel"
-              aria-label={`Ver modelo ${preset.name}`}
-              tabIndex={isActive ? 0 : -1}
-              onClick={() => select(position)}
-              onKeyDown={(event) => onBubbleKeyDown(event, position)}
-              className={cn('bubble group', isActive && 'bubble--active')}
-            >
-              <span className="bubble-code">{index(position + 1)}</span>
-              <BotAvatar
-                seed={preset.slug}
-                kind={preset.ruleTypes[0] ?? preset.category}
-                size="sm"
-                active={isActive}
-                personality={preset.personality}
-              />
-              <span className="bubble-label wrap-anywhere">{preset.name}</span>
-            </button>
-          );
-        })}
+      <div className="bubble-rail-wrap order-2">
+        <div
+          className="bubble-rail"
+          role="tablist"
+          aria-orientation="horizontal"
+          aria-label="Selecionar modelo da vitrine"
+        >
+          {presets.map((preset, position) => {
+            const isActive = preset.id === active.id;
+            return (
+              <button
+                key={preset.id}
+                id={`bubble-${preset.id}`}
+                ref={(node) => {
+                  bubbles.current[position] = node;
+                }}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                aria-controls="stage-panel"
+                aria-label={`Ver modelo ${preset.name}`}
+                tabIndex={isActive ? 0 : -1}
+                onClick={() => select(position)}
+                onKeyDown={(event) => onBubbleKeyDown(event, position)}
+                className={cn('bubble group', isActive && 'bubble--active')}
+              >
+                <span className="bubble-code">{index(position + 1)}</span>
+                <BotAvatar
+                  seed={preset.slug}
+                  kind={preset.ruleTypes[0] ?? preset.category}
+                  size="sm"
+                  active={isActive}
+                  personality={preset.personality}
+                />
+                <span className="bubble-label wrap-anywhere">{preset.name}</span>
+              </button>
+            );
+          })}
+        </div>
+        <p className="bubble-rail-hint" aria-hidden="true">
+          deslize para explorar <ArrowRight size={12} />
+        </p>
       </div>
 
       <section
         id="stage-panel"
         role="tabpanel"
         aria-labelledby={`bubble-${active.id}`}
+        aria-describedby="stage-voice"
         aria-busy={pending}
         className="bot-stage order-1"
       >
         <p className="sr-only" aria-live="polite" aria-atomic="true">
-          {pending
-            ? `Clonando ${active.name}`
-            : `Modelo em destaque: ${active.name} · ${CATEGORY_LABELS[active.category]}`}
+          {pendingPreset
+            ? `Clonando ${pendingPreset.name}`
+            : `Modelo em destaque: ${active.name} · ${signature.category}. ${voice}`}
         </p>
         <div className="stage-orb-field">
-          <span className="stage-orb">
+          <span className="stage-orb" style={stageOrbStyle}>
             <BotAvatar
               seed={active.slug}
               kind={active.ruleTypes[0] ?? active.category}
               size="xl"
-              active={pending}
+              active={pendingHere}
               personality={active.personality}
             />
           </span>
@@ -142,6 +160,11 @@ export function BotShowcase({
             <p className="stage-kicker">
               Modelo {index(presets.indexOf(active) + 1)} / {index(presets.length)}
             </p>
+            {pendingPreset && !pendingHere && (
+              <p className="stage-kicker stage-kicker--pending wrap-anywhere">
+                clonando {pendingPreset.name}…
+              </p>
+            )}
             <div className="ml-auto flex items-center gap-1">
               <Button
                 variant="ghost"
@@ -168,13 +191,16 @@ export function BotShowcase({
           <p className="stage-copy wrap-anywhere">
             {active.description ?? 'Um ponto de partida pronto para ajustar e publicar.'}
           </p>
+          <p id="stage-voice" className="stage-voice wrap-anywhere">
+            {voice}
+          </p>
 
           <div className="stage-meta">
-            <span>{CATEGORY_LABELS[active.category]}</span>
+            <span>{signature.category}</span>
             <span className="text-accent/70" aria-hidden="true">→</span>
-            <span className="wrap-anywhere">{ruleTypes}</span>
+            <span className="wrap-anywhere">{signature.rule}</span>
             <span className="text-accent/70" aria-hidden="true">→</span>
-            <span className="wrap-anywhere">{outputs}</span>
+            <span className="wrap-anywhere">{signature.output}</span>
           </div>
 
           <button

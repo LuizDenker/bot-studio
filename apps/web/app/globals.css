@@ -420,23 +420,31 @@
     padding: 1.5rem 0;
   }
 
-  .stage-orb-field::before {
-    content: '';
-    position: absolute;
-    width: min(78%, 24rem);
-    aspect-ratio: 1;
-    border-radius: 9999px;
-    background: radial-gradient(circle, rgba(91, 157, 255, 0.22), transparent 64%);
-    filter: blur(12px);
-    pointer-events: none;
-  }
-
   .stage-orb {
     position: relative;
     z-index: 1;
+    isolation: isolate;
     display: inline-grid;
     place-items: center;
     animation: stageFloat var(--dur-ambient) var(--ease-soft) infinite;
+  }
+
+  .stage-orb::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    top: 50%;
+    left: 50%;
+    width: 260%;
+    max-width: 24rem;
+    aspect-ratio: 1;
+    border-radius: 9999px;
+    /* Halo da personalidade ativa, não um azul fixo. */
+    background: radial-gradient(circle, var(--bot-glow, var(--accent)), transparent 64%);
+    opacity: 0.55;
+    filter: blur(12px);
+    transform: translate(-50%, -50%);
+    pointer-events: none;
   }
 
   @keyframes stageFloat {
@@ -451,10 +459,16 @@
 
   .stage-kicker {
     font-family: var(--font-mono);
-    font-size: 0.6875rem;
+    font-size: var(--step-micro);
     letter-spacing: 0.2em;
     text-transform: uppercase;
-    color: #8ab6ff;
+    color: var(--accent-hover);
+  }
+
+  .stage-kicker--pending {
+    letter-spacing: 0.08em;
+    text-transform: none;
+    color: var(--warning);
   }
 
   .stage-title {
@@ -464,16 +478,32 @@
     font-weight: 780;
     letter-spacing: -0.055em;
     line-height: 0.98;
-    color: #ffffff;
+    color: var(--foreground);
     text-shadow: 0 14px 36px rgba(0, 8, 24, 0.45);
   }
 
   .stage-copy {
     max-width: 34rem;
     margin-top: 1rem;
-    color: #bfd2ee;
+    color: var(--muted);
     font-size: clamp(0.9rem, 1.2vw, 1rem);
     line-height: 1.65;
+  }
+
+  .stage-voice {
+    max-width: 34rem;
+    margin-top: 0.85rem;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: var(--step-micro);
+    letter-spacing: 0.02em;
+    line-height: 1.6;
+  }
+
+  .stage-voice::before {
+    content: '“';
+    margin-right: 0.35rem;
+    color: var(--accent);
   }
 
   .stage-meta {
@@ -482,9 +512,9 @@
     align-items: center;
     gap: 0.5rem 0.75rem;
     margin-top: 1.5rem;
-    color: #b9d6ff;
+    color: var(--accent-hover);
     font-family: var(--font-mono);
-    font-size: 0.6875rem;
+    font-size: var(--step-micro);
     letter-spacing: 0.12em;
     text-transform: uppercase;
   }
@@ -496,6 +526,10 @@
   }
 
   /* Faixa de esferas: seleção por toque, mouse ou setas do teclado. */
+  .bubble-rail-wrap {
+    min-width: 0;
+  }
+
   .bubble-rail {
     display: flex;
     min-width: 0;
@@ -505,6 +539,25 @@
     padding: 0.25rem 0.25rem 0.9rem;
     scroll-snap-type: x proximity;
     scrollbar-width: none;
+  }
+
+  .bubble-rail-hint {
+    display: none;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.35rem;
+    margin-top: -0.35rem;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: var(--step-micro);
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+  }
+
+  @media (max-width: 640px) {
+    .bubble-rail-hint {
+      display: flex;
+    }
   }
 
   .bubble-rail::-webkit-scrollbar {
@@ -534,7 +587,7 @@
     inset-inline: 0.6rem;
     bottom: 0;
     height: 1px;
-    background: linear-gradient(90deg, transparent, rgba(91, 157, 255, 0.5), transparent);
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
     opacity: 0;
     transition: opacity var(--dur-base) var(--ease-soft);
   }
@@ -565,7 +618,7 @@
 
   .bubble:hover .bubble-label,
   .bubble--active .bubble-label {
-    color: #ffffff;
+    color: var(--foreground);
   }
 
   .bubble-code {
@@ -575,7 +628,8 @@
     font-family: var(--font-mono);
     font-size: 0.5625rem;
     letter-spacing: 0.14em;
-    color: rgba(138, 182, 255, 0.65);
+    color: var(--accent-hover);
+    opacity: 0.65;
   }
 
   /* Vitrine viva: apenas fios de luz entre linhas, nenhuma caixa. */
@@ -765,7 +819,12 @@
     isolation: isolate;
     overflow: hidden;
     border-radius: 9999px;
-    background: radial-gradient(circle at 30% 20%, #1a4d86 0%, #0a2340 56%, #040d1c 100%);
+    background: radial-gradient(
+      circle at 30% 20%,
+      var(--bot-light, var(--accent)) 0%,
+      var(--bot-body, var(--surface)) 56%,
+      var(--bot-shadow, var(--background)) 100%
+    );
     box-shadow:
       0 18px 34px -12px rgba(0, 0, 0, 0.9),
       0 0 0 1px rgba(140, 190, 255, 0.2),
@@ -831,9 +890,15 @@
     transform: translateY(-5px) rotateX(9deg) rotateY(-9deg) scale(1.07);
     box-shadow:
       0 30px 48px -14px rgba(0, 0, 0, 0.92),
-      0 0 0 2px rgba(91, 157, 255, 0.6),
-      0 0 36px rgba(91, 157, 255, 0.3),
+      0 0 0 2px var(--bot-rim, var(--accent)),
+      0 0 36px var(--bot-glow, var(--accent)),
       inset 0 -14px 24px rgba(0, 0, 0, 0.5);
+  }
+
+  /* Brilhos do rosto e o reflexo especular seguem o token de texto. */
+  .bot-face__spark,
+  .bot-avatar__specular {
+    fill: var(--foreground);
   }
 
   .group:hover .bot-avatar__img,

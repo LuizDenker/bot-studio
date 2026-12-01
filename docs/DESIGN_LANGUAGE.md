@@ -87,9 +87,12 @@ Quatro personalidades assinadas (`PERSONALITIES`):
 
 Bots criados pelo usuário recebem uma personalidade estável por hash (`resolveSpherePersonality`). Ela nunca muda entre renders nem entre sessões. A `voice` aparece como título da esfera e está reservada para futuras notas editoriais.
 
+O palco consome `--bot-glow`, `--bot-rim` e `--bot-light` da personalidade ativa: o halo, o anel e a luz da esfera mudam de temperatura junto com o elenco. A `voice` também é uma legenda visível em mono e entra na região `aria-live`, para não depender do `title` de um elemento decorativo.
+
 ## 7. Regras de composição
 
 - **Palco, não lista.** Um bot em foco; os demais ficam na faixa de bolhas. A faixa rola no mobile e nunca empurra a página para fora.
+- **Faixa com saída.** No mobile, a legenda “deslize para explorar” revela que a faixa continua. `PageUp`/`PageDown` movem três esferas por vez, além das setas, `Home` e `End`.
 - **Ação única.** Cada palco tem um CTA principal (clonar). Ações destrutivas vivem na ficha, atrás de contexto.
 - **Sem caixas repetidas.** painéis usam luz de fundo e uma linha superior; não usamos `card` com borda em toda seção.
 - **Texto longo quebra.** `wrap-anywhere` em nomes, descrições e metadados. Nenhum `overflow-x` na página.
@@ -115,7 +118,8 @@ Os estados de espera e falha têm o mesmo vocabulário do resto do estúdio: tip
 
 - `apiFetch` tem timeout padrão de 10 s e encaminha sinais externos de abortamento. O erro de timeout é um `ApiError(408)`.
 - Os filtros `q`, `type` e `format` da vitrine vivem na URL. Busca é normalizada (espaços colapsados, até 120 caracteres) e escrita com debounce de 250 ms; origem e saída só aceitam valores do manifesto. Parâmetros de outras features são preservados.
-- O palco tem região `aria-live="polite"` para anunciar o modelo em destaque e o início do clone. O contador de modelos e a lista vazia também falam com leitores de tela.
+- O palco tem região `aria-live="polite"` para anunciar o modelo em destaque, a `voice` e o início do clone. O contador de modelos e a lista vazia também falam com leitores de tela.
+- **O clone é global.** Enquanto uma mutação está pendente, o painel fica `aria-busy` e o CTA mostra “clonando…”; se o usuário trocar de esfera, o palco nomeia o modelo que está sendo clonado em vez de esconder o estado.
 - Movimento é sempre condicionado a `prefers-reduced-motion`; spinners, pulsos e `scroll-behavior` param quando o usuário pede menos animação.
 - O SVG volumétrico é a esfera canônica. Arquivos `.webp` só são carregados quando explicitamente informados, para não gerar requisições a assets opcionais ausentes.
 - A faixa de modelos vem antes do palco na árvore (`tablist → tabpanel`); CSS preserva o palco acima na tela sem quebrar a ordem de foco.

@@ -29,7 +29,7 @@ export function BotPresetPicker({
       className={cn(
         'absolute inset-x-4 bottom-0 h-px transition-all duration-300',
         selected
-          ? 'bg-gradient-to-r from-transparent via-accent to-transparent shadow-[0_0_12px_rgba(91,157,255,0.7)]'
+          ? 'bg-gradient-to-r from-transparent via-accent to-transparent shadow-[0_0_12px_var(--accent)]'
           : 'bg-gradient-to-r from-transparent via-line to-transparent group-hover:via-accent/60',
       )}
     />

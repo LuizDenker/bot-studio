@@ -87,8 +87,8 @@ function Eyes({ style, palette }: { style: SphereEyeStyle; palette: SpherePalett
     <>
       <circle className="bot-face__eye bot-face__eye-left" cx="36" cy="43" r="4.4" fill={palette.ink} />
       <circle className="bot-face__eye bot-face__eye-right" cx="60" cy="43" r="4.4" fill={palette.ink} />
-      <circle cx="37.5" cy="41.3" r="1.4" fill="#ffffff" opacity="0.85" />
-      <circle cx="61.5" cy="41.3" r="1.4" fill="#ffffff" opacity="0.85" />
+      <circle className="bot-face__spark" cx="37.5" cy="41.3" r="1.4" opacity="0.85" />
+      <circle className="bot-face__spark" cx="61.5" cy="41.3" r="1.4" opacity="0.85" />
       <path d="M31 34 Q48 30 65 34" fill="none" stroke={palette.light} strokeOpacity="0.4" strokeWidth="1.6" strokeLinecap="round" />
     </>
   );
@@ -214,6 +214,7 @@ export function BotAvatar({
   const showImage = Boolean(src) && !imageFailed;
 
   const sphereStyle = {
+    '--bot-light': palette.light,
     '--bot-body': palette.body,
     '--bot-shadow': palette.shadow,
     '--bot-rim': palette.rim,
@@ -284,7 +285,7 @@ export function BotAvatar({
             transform="rotate(-18 48 48)"
           />
           <path d="M13 63 Q48 91 83 63" fill="none" stroke={palette.shadow} strokeOpacity="0.55" strokeWidth="7" />
-          <ellipse cx="34" cy="26" rx="17" ry="9" fill="#ffffff" opacity="0.22" transform="rotate(-28 34 26)" />
+          <ellipse className="bot-avatar__specular" cx="34" cy="26" rx="17" ry="9" opacity="0.22" transform="rotate(-28 34 26)" />
           <circle cx="48" cy="48" r="37" fill="none" stroke={palette.rim} strokeOpacity="0.2" strokeWidth="1" />
 
           <Accessory style={face.accessory} palette={palette} />

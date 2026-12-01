@@ -1,17 +1,28 @@
 # Avatares dos bots
 
-Coloque aqui as imagens esféricas usadas pelos avatares. O componente
-`apps/web/components/bot-avatar.tsx` recorta cada imagem com `object-fit: cover`
-dentro de uma esfera com sombra interna, reflexo e realce no hover/foco.
+A forma canônica de um bot é a **esfera SVG determinística** gerada por
+`apps/web/components/bot-avatar.tsx`: paleta, rosto e voz vêm de
+`packages/shared/src/studio.ts`. Nenhuma requisição a arquivo local é feita por
+padrão, então o estúdio funciona igual em dev, build e deploy.
 
-Arquivos esperados:
+Se você quiser substituir uma esfera por uma imagem própria, coloque o arquivo
+nesta pasta e passe o caminho explicitamente:
 
-| Arquivo | Usado por |
+```tsx
+<BotAvatar seed={bot.id} image="/bots/bot-01.webp" />
+```
+
+`image={null}` força o SVG mesmo quando um arquivo existe. Um arquivo que falha
+ao carregar cai no SVG na mesma sessão; não há imagem quebrada.
+
+Sugestão de nomes (opcionais):
+
+| Arquivo | Uso sugerido |
 | --- | --- |
 | `bot-01.webp` | Synthwave Semanal / Radar de Lançamentos |
 | `bot-02.webp` | Podcast Tech Diário / Digest de Podcasts |
 | `bot-03.webp` | Agregador RSS / Espelho para Playlist |
-| `default.webp` | bots criados manualmente e presets novos |
+| `default.webp` | bots criados manualmente |
 
-Enquanto um arquivo não existir, o avatar cai automaticamente para o SVG
-determinístico em preto/violeta — nunca aparece uma imagem quebrada.
+Imagens devem ser quadradas, com fundo transparente ou circular, e recortadas
+pelo componente com `object-fit: cover` dentro da máscara de esfera.

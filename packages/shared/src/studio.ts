@@ -175,7 +175,9 @@ function hash(text: string): number {
   for (let i = 0; i < text.length; i += 1) {
     value = (value * 31 + text.charCodeAt(i)) | 0;
   }
-  return Math.abs(value);
+  // >>> 0 mantém o hash no intervalo unsigned de 32 bits, inclusive no
+  // valor mínimo do int32 (onde Math.abs devolveria negativo).
+  return value >>> 0;
 }
 
 /**

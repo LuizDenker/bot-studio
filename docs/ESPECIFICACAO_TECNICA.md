@@ -555,6 +555,12 @@ Cada bloco abaixo pode ser colado como prompt em uma nova sessão do OpenCode. E
 
 > Nota: `.dockerignore` exclui `.env`, `.git`, `node_modules`, builds, logs e caches do contexto Docker. `scripts/release-check.mjs` expõe `corepack pnpm release:check`, que valida variáveis obrigatórias sem exibir valores, exige URLs locais para `DATABASE_URL`/`REDIS_URL` e para o smoke opcional, verifica os Dockerfiles do Compose, executa `docker compose config` quando o CLI existe, roda `prisma migrate status` no Postgres local e finaliza com `verify:release`. `scripts/release-check.test.ts` cobre os auxiliares. O checklist operacional está em `docs/CHECKLIST_PRODUCAO.md`; nenhum deploy ou acesso a produção foi feito.
 
+### Etapa 6 — evolução da vitrine e esferas (concluída ✅)
+
+> Evolua a vitrine sem trocar a arquitetura: dê identidade visual a cada personalidade, torne o clone um estado global e feche as lacunas de acessibilidade e de contrato visual.
+
+> Nota: o halo do palco passou a consumir `--bot-glow`, `--bot-rim` e `--bot-light` da personalidade ativa (antes os valores eram injetados e ignorados), a `voice` virou legenda mono ligada por `aria-describedby` e a região `aria-live` anuncia modelo, voz e clone. O clone agora é global: `aria-busy` e o CTA “clonando…” permanecem visíveis mesmo ao trocar de esfera, e o palco nomeia o preset em clonagem. A faixa ganhou dica “deslize para explorar” e `PageUp`/`PageDown` (três esferas por passo), além de `aria-orientation`. O hash de personalidade usa `>>> 0` para nunca gerar índice negativo. Cores hex/rgba soltas saíram dos componentes da vitrine; `studio-tokens.test.ts` verifica o halo e proíbe literais de cor nesses arquivos, `showcase.test.ts` cobre teclado/voz/assinatura e `hub.test.ts` exige `personality` no catálogo. Nenhuma dependência, migração ou acesso a produção foi adicionado.
+
 ---
 
 ## 11. Critérios de aceite globais

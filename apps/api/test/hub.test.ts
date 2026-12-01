@@ -50,6 +50,7 @@ describe('catálogo e clone', () => {
     expect(all.json().presets[0]).toMatchObject({
       slug: 'synthwave-semanal',
       category: 'YOUTUBE',
+      personality: expect.objectContaining({ palette: 'cobalt', voice: expect.any(String) }),
     });
 
     const search = await ctx.app.inject({
