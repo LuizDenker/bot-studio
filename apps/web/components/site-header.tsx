@@ -2,8 +2,8 @@
 
 import { Bot, LayoutGrid, Plus, PlugZap, Search } from 'lucide-react';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
-import { useState, type FormEvent } from 'react';
+import { usePathname } from 'next/navigation';
+import { useCommandPalette } from '@/components/command-palette';
 import { buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -18,15 +18,8 @@ function isActive(pathname: string, href: string): boolean {
 }
 
 export function SiteHeader() {
-  const router = useRouter();
   const pathname = usePathname();
-  const [query, setQuery] = useState('');
-
-  function submitSearch(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const term = query.trim();
-    router.push(term ? `/?q=${encodeURIComponent(term)}` : '/');
-  }
+  const { open } = useCommandPalette();
 
   return (
     <header className="studio-header sticky top-0 z-30 h-14">
@@ -57,25 +50,17 @@ export function SiteHeader() {
           ))}
         </nav>
 
-        <form
-          role="search"
-          onSubmit={submitSearch}
-          className="relative ml-auto min-w-0 flex-1 sm:max-w-xs"
+        <button
+          type="button"
+          onClick={open}
+          aria-label="Abrir paleta de comandos"
+          aria-keyshortcuts="Control+K Meta+K"
+          className="command-trigger ml-auto min-w-0 flex-1 sm:max-w-xs"
         >
-          <Search
-            size={15}
-            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted"
-          />
-          <input
-            type="search"
-            name="q"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Buscar no catálogo"
-            aria-label="Buscar modelos no catálogo"
-            className="h-9 w-full rounded-full border border-line bg-surface/70 pl-9 pr-3 text-sm text-ink placeholder:text-muted/70 outline-none transition-colors focus:border-accent focus:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-          />
-        </form>
+          <Search size={15} className="shrink-0 text-muted" aria-hidden="true" />
+          <span className="command-trigger__label">Buscar bots, modelos e páginas</span>
+          <kbd className="command-kbd hidden md:inline-flex">Ctrl K</kbd>
+        </button>
 
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
           <Link
