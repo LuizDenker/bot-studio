@@ -25,7 +25,7 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
                 className="relative min-w-0 flex-1 px-5 py-8 sm:px-8 sm:py-10 lg:px-12 xl:px-16"
               >
                 <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-accent/25 to-transparent" />
-                <div className="mx-auto w-full max-w-[1500px] space-y-10">{children}</div>
+                <div className="mx-auto w-full max-w-[var(--page-max)] space-y-10">{children}</div>
               </main>
             </div>
             <SiteFooter />

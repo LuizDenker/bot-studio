@@ -20,12 +20,12 @@ export function SignInPanel() {
   return (
     <div className="mb-8 flex flex-wrap items-center justify-between gap-3 border-y border-line py-4">
       <div className="min-w-0 space-y-1">
-        <p className="font-mono text-[11px] uppercase tracking-widest text-muted">
+        <p className="font-mono text-micro uppercase tracking-widest text-muted">
           <span className="mr-2 inline-block h-1.5 w-1.5 bg-accent align-middle" />
           Entre para gerenciar seus bots e conexões
         </p>
         {!isProduction && (
-          <p className="font-mono text-[11px] text-muted">Acesso de demonstração · seed@local.dev</p>
+          <p className="font-mono text-micro text-muted">Acesso de demonstração · seed@local.dev</p>
         )}
       </div>
       <div className="flex flex-wrap items-center gap-2">

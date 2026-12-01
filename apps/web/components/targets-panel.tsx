@@ -56,13 +56,14 @@ export function TargetsPanel({ botId, targets }: { botId: string; targets: Targe
         <div className="flex flex-wrap items-baseline gap-3">
           <span className="index-no text-accent">02</span>
           <h2 className="section-title">Destinos</h2>
+          <span className="section-count">{targets.length}</span>
           <span className="meta-line">formato → configuração</span>
         </div>
       </div>
 
       {targets.length === 0 && (
         <p className="empty-note">
-          Nenhum destino configurado.
+          Nenhum destino configurado. Adicione um formato abaixo para publicar a saída.
         </p>
       )}
 

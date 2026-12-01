@@ -71,6 +71,7 @@ export type { RuleInput, RuleType } from './rules';
 export {
   PERSONALITIES,
   SPHERE_PALETTE_IDS,
+  SPHERE_PALETTE_LABELS,
   SPHERE_PALETTES,
   SPHERE_PERSONALITIES,
   resolveSpherePersonality,

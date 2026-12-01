@@ -50,6 +50,7 @@ export function OutputsPanel({
         <div className="flex flex-wrap items-baseline gap-3">
           <span className="index-no text-accent">04</span>
           <h2 className="section-title">Saídas e assinaturas</h2>
+          <span className="section-count">{subscriptions.length}</span>
           <span className="meta-line">token → feed / playlist</span>
         </div>
       </div>
@@ -95,7 +96,7 @@ export function OutputsPanel({
                       href={feedUrl(subscription.token, kind)}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1.5 border-b border-line pb-0.5 font-mono text-[11px] uppercase tracking-widest text-ink transition-colors hover:border-accent hover:text-accent"
+                      className="inline-flex items-center gap-1.5 border-b border-line pb-0.5 font-mono text-micro uppercase tracking-widest text-ink transition-colors hover:border-accent hover:text-accent"
                     >
                       <Download size={13} />
                       {kind === 'RSS_FEED' ? <Rss size={13} /> : null}

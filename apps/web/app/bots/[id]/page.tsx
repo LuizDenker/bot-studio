@@ -5,10 +5,10 @@ import { ArrowLeft, Loader2, Play, Plus, RefreshCw } from 'lucide-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useState } from 'react';
-import { BotAvatar } from '@/components/bot-avatar';
+import { resolveSpherePersonality } from '@bothub/shared';
 import { BotPresetPicker } from '@/components/bot-preset-picker';
+import { BotProfileHero } from '@/components/bot-profile-hero';
 import { OutputsPanel } from '@/components/outputs-panel';
-import { PageHero } from '@/components/page-hero';
 import { RuleEditor } from '@/components/rule-editor';
 import { RunEventsTimeline } from '@/components/run-events-timeline';
 import { RunsPanel } from '@/components/runs-panel';
@@ -16,11 +16,19 @@ import { SessionError } from '@/components/session-error';
 import { SignInPanel } from '@/components/sign-in-panel';
 import { TargetsPanel } from '@/components/targets-panel';
 import { Badge } from '@/components/ui/badge';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { api } from '@/lib/api';
 import type { BotPreset } from '@/lib/bot-presets';
 import { useSession } from '@/lib/hooks';
-import { formatDate } from '@/lib/utils';
+import { countLabel } from '@/lib/showcase';
+import { formatDate, formatRelativeTime } from '@/lib/utils';
+
+const SECTIONS = [
+  { id: 'secao-regras', index: '01', label: 'Regras' },
+  { id: 'secao-destinos', index: '02', label: 'Destinos' },
+  { id: 'secao-execucoes', index: '03', label: 'Execuções' },
+  { id: 'secao-saidas', index: '04', label: 'Saídas' },
+] as const;
 
 export default function BotPage() {
   const params = useParams<{ id: string }>();
@@ -115,43 +123,29 @@ export default function BotPage() {
 
   const record = bot.data.bot;
   const ruleList = rules.data?.rules ?? [];
+  const targetList = targets.data?.targets ?? [];
+  const runList = runs.data?.runs ?? [];
+  const subscriptionList = subscriptions.data?.subscriptions ?? [];
+  const personality = resolveSpherePersonality(record.id, record.name);
+  const counts: Record<(typeof SECTIONS)[number]['id'], number> = {
+    'secao-regras': ruleList.length,
+    'secao-destinos': targetList.length,
+    'secao-execucoes': runList.length,
+    'secao-saidas': subscriptionList.length,
+  };
 
   return (
     <div className="space-y-8">
-      <PageHero
-        eyebrow="Ficha do bot"
-        title={record.name}
-        description={record.description ?? 'Sem descrição'}
-        icon={<BotAvatar seed={record.id} kind={record.name} size="md" />}
-        meta={
-          <>
-            <span>
-              {record.timezone} · atualizado em {formatDate(record.updatedAt)}
-            </span>
-            <Badge tone={record.enabled ? 'success' : 'default'}>
-              {record.enabled ? 'Ativo' : 'Pausado'}
-            </Badge>
-          </>
-        }
-      >
-        <Link href="/bots" className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
-          <ArrowLeft size={14} /> índice
-        </Link>
-        <Button variant="outline" onClick={() => toggle.mutate()} disabled={toggle.isPending}>
-          {record.enabled ? 'Pausar' : 'Ativar'}
-        </Button>
-        <Button
-          onClick={() => run.mutate(ruleList[0]?.id)}
-          disabled={ruleList.length === 0 || run.isPending}
-        >
-          {run.isPending ? (
-            <Loader2 size={16} className="animate-spin" />
-          ) : (
-            <Play size={16} />
-          )}
-          Rodar agora
-        </Button>
-      </PageHero>
+      <BotProfileHero
+        bot={record}
+        personality={personality}
+        rules={ruleList}
+        targets={targetList}
+        runPending={run.isPending}
+        togglePending={toggle.isPending}
+        onRun={() => run.mutate(ruleList[0]?.id)}
+        onToggle={() => toggle.mutate()}
+      />
 
       <div className="space-y-2" aria-live="polite">
         {run.isError && (
@@ -166,146 +160,224 @@ export default function BotPage() {
         )}
       </div>
 
-      <section className="space-y-4">
-        <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-line pb-3">
-          <div className="flex flex-wrap items-baseline gap-3">
-            <span className="index-no text-accent">01</span>
-            <h2 className="section-title">Regras</h2>
-            <span className="meta-line">origem → gatilho → parâmetros</span>
-          </div>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => (editing === 'new' ? closeEditor() : startNewRule())}
-          >
-            <Plus size={15} /> Nova regra
-          </Button>
-        </div>
-        <div className="space-y-3">
-          {editing === 'new' && (
-            <div className="space-y-4">
-              <p className="meta-line">
-                {choosingTemplate ? 'Escolha um modelo ou continue no modo manual.' : 'Ajuste os campos e salve.'}
-              </p>
-              {choosingTemplate ? (
-                <BotPresetPicker
-                  selectedId={newRulePreset?.id}
-                  onSelect={(selected) => {
-                    setNewRulePreset(selected);
-                    setChoosingTemplate(false);
-                  }}
-                />
-              ) : (
-                <RuleEditor
-                  key={newRulePreset?.id ?? 'manual'}
-                  botId={botId}
-                  initialRule={newRulePreset?.rule}
-                  preset={newRulePreset}
-                  onBack={() => setChoosingTemplate(true)}
-                  onDone={closeEditor}
-                />
+      <div className="ficha-layout">
+        <div className="min-w-0 space-y-8">
+          <section id="secao-regras" className="scroll-mt-24 space-y-4">
+            <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-line pb-3">
+              <div className="flex min-w-0 flex-wrap items-baseline gap-3">
+                <span className="index-no text-accent">01</span>
+                <h2 className="section-title">Regras</h2>
+                <span className="section-count">{counts['secao-regras']}</span>
+                <span className="meta-line">origem → gatilho → parâmetros</span>
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => (editing === 'new' ? closeEditor() : startNewRule())}
+              >
+                <Plus size={15} /> Nova regra
+              </Button>
+            </div>
+            <div className="space-y-3">
+              {editing === 'new' && (
+                <div className="space-y-4">
+                  <p className="meta-line">
+                    {choosingTemplate
+                      ? 'Escolha um modelo ou continue no modo manual.'
+                      : 'Ajuste os campos e salve.'}
+                  </p>
+                  {choosingTemplate ? (
+                    <BotPresetPicker
+                      selectedId={newRulePreset?.id}
+                      onSelect={(selected) => {
+                        setNewRulePreset(selected);
+                        setChoosingTemplate(false);
+                      }}
+                    />
+                  ) : (
+                    <RuleEditor
+                      key={newRulePreset?.id ?? 'manual'}
+                      botId={botId}
+                      initialRule={newRulePreset?.rule}
+                      preset={newRulePreset}
+                      onBack={() => setChoosingTemplate(true)}
+                      onDone={closeEditor}
+                    />
+                  )}
+                </div>
+              )}
+              {rules.isPending && (
+                <p className="flex items-center gap-2 font-mono text-xs uppercase tracking-widest text-muted">
+                  <span className="inline-block h-1.5 w-1.5 animate-pulse bg-accent" />
+                  lendo regras…
+                </p>
+              )}
+              {ruleList.map((rule) =>
+                editing === rule.id ? (
+                  <RuleEditor
+                    key={rule.id}
+                    botId={botId}
+                    rule={rule}
+                    onDone={() => setEditing(null)}
+                  />
+                ) : (
+                  <div
+                    key={rule.id}
+                    className="flex flex-wrap items-center justify-between gap-3 border-b border-line py-4 last:border-b-0"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-mono text-sm text-accent wrap-anywhere">{rule.type}</p>
+                      <p className="meta-line mt-1">
+                        {rule.trigger.type === 'CRON'
+                          ? `${rule.trigger.cron} · ${rule.trigger.tz}`
+                          : rule.trigger.type}
+                        {rule.lastRunAt ? (
+                          <>
+                            {' · último run '}
+                            <time
+                              dateTime={rule.lastRunAt}
+                              title={formatDate(rule.lastRunAt)}
+                              suppressHydrationWarning
+                            >
+                              {formatRelativeTime(rule.lastRunAt)}
+                            </time>
+                          </>
+                        ) : null}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Badge tone={rule.enabled ? 'success' : 'default'}>
+                        {rule.enabled ? 'Ativa' : 'Inativa'}
+                      </Badge>
+                      <Button size="sm" variant="ghost" onClick={() => setEditing(rule.id)}>
+                        Editar
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        title="Rodar esta regra"
+                        aria-label={`Rodar regra ${rule.type}`}
+                        onClick={() => run.mutate(rule.id)}
+                        disabled={run.isPending}
+                      >
+                        <Play size={14} />
+                      </Button>
+                    </div>
+                  </div>
+                ),
+              )}
+              {ruleList.length === 0 && editing !== 'new' && (
+                <div className="empty-note space-y-3" role="status">
+                  <p>Nenhuma regra. Crie uma para poder rodar o bot.</p>
+                  <Button size="sm" variant="outline" onClick={startNewRule}>
+                    <Plus size={15} /> Criar primeira regra
+                  </Button>
+                </div>
               )}
             </div>
-          )}
-          {rules.isPending && (
-            <p className="flex items-center gap-2 font-mono text-xs uppercase tracking-widest text-muted">
-              <span className="inline-block h-1.5 w-1.5 animate-pulse bg-accent" />
-              lendo regras…
-            </p>
-          )}
-          {ruleList.map((rule) =>
-            editing === rule.id ? (
-              <RuleEditor
-                key={rule.id}
-                botId={botId}
-                rule={rule}
-                onDone={() => setEditing(null)}
-              />
-            ) : (
-              <div
-                key={rule.id}
-                className="flex flex-wrap items-center justify-between gap-3 border-b border-line py-4 last:border-b-0"
-              >
-                <div>
-                  <p className="font-mono text-sm text-accent wrap-anywhere">{rule.type}</p>
-                  <p className="meta-line mt-1">
-                    {rule.trigger.type === 'CRON'
-                      ? `${rule.trigger.cron} · ${rule.trigger.tz}`
-                      : rule.trigger.type}
-                    {rule.lastRunAt ? ` · último run ${formatDate(rule.lastRunAt)}` : ''}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Badge tone={rule.enabled ? 'success' : 'default'}>
-                    {rule.enabled ? 'Ativa' : 'Inativa'}
-                  </Badge>
-                  <Button size="sm" variant="ghost" onClick={() => setEditing(rule.id)}>
-                    Editar
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    title="Rodar esta regra"
-                    onClick={() => run.mutate(rule.id)}
-                  >
-                    <Play size={14} />
-                  </Button>
-                </div>
+          </section>
+
+          <div id="secao-destinos" className="scroll-mt-24">
+            <TargetsPanel botId={botId} targets={targetList} />
+          </div>
+
+          <section id="secao-execucoes" className="scroll-mt-24 space-y-4">
+            <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-line pb-3">
+              <div className="flex min-w-0 flex-wrap items-baseline gap-3">
+                <span className="index-no text-accent">03</span>
+                <h2 className="section-title">Execuções</h2>
+                <span className="section-count">{counts['secao-execucoes']}</span>
+                <span className="meta-line">histórico recente</span>
               </div>
-            ),
-          )}
-          {ruleList.length === 0 && editing !== 'new' && (
-            <p className="empty-note">Nenhuma regra. Crie uma para poder rodar o bot.</p>
-          )}
-        </div>
-      </section>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  void runs.refetch();
+                  void events.refetch();
+                  void queryClient.invalidateQueries({ queryKey: ['events', botId] });
+                }}
+                title="Atualizar histórico e trilha"
+              >
+                <RefreshCw size={15} /> Atualizar
+              </Button>
+            </div>
+            <RunsPanel runs={runList} />
 
-      <TargetsPanel botId={botId} targets={targets.data?.targets ?? []} />
+            <div className="space-y-3 border-t border-line pt-5">
+              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <h3 className="font-mono text-micro uppercase tracking-[0.2em] text-accent">
+                  Trilha de eventos
+                </h3>
+                <span className="meta-line">origem → regra → saída, passo a passo</span>
+              </div>
+              <RunEventsTimeline
+                events={events.data?.events ?? []}
+                runs={runList}
+              />
+            </div>
+          </section>
 
-      <section className="space-y-4">
-        <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-line pb-3">
-          <div className="flex flex-wrap items-baseline gap-3">
-            <span className="index-no text-accent">03</span>
-            <h2 className="section-title">Execuções</h2>
-            <span className="meta-line">histórico recente</span>
+          <div id="secao-saidas" className="scroll-mt-24">
+            <OutputsPanel botId={botId} subscriptions={subscriptionList} />
           </div>
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => {
-              void runs.refetch();
-              void events.refetch();
-              void queryClient.invalidateQueries({ queryKey: ['events', botId] });
-            }}
-            title="Atualizar histórico e trilha"
+
+          <Link
+            href="/connections"
+            className="inline-flex items-center gap-2 border-b border-accent pb-1 font-mono text-micro uppercase tracking-widest text-accent hover:text-accent-hover"
           >
-            <RefreshCw size={15} /> Atualizar
-          </Button>
+            Conectar YouTube antes de rodar regras do YouTube{' '}
+            <ArrowLeft size={14} className="rotate-180" />
+          </Link>
         </div>
-        <RunsPanel runs={runs.data?.runs ?? []} />
 
-        <div className="space-y-3 border-t border-line pt-5">
-          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <h3 className="font-mono text-[11px] uppercase tracking-[0.2em] text-accent">
-              Trilha de eventos
-            </h3>
-            <span className="meta-line">origem → regra → saída, passo a passo</span>
-          </div>
-          <RunEventsTimeline
-            events={events.data?.events ?? []}
-            runs={runs.data?.runs ?? []}
-          />
+        <aside className="bot-toc" aria-label="Mapa da ficha">
+          <p className="bot-toc__title">Mapa</p>
+          <ol className="bot-toc__list">
+            {SECTIONS.map((section) => (
+              <li key={section.id}>
+                <a className="bot-toc__link" href={`#${section.id}`}>
+                  <span>{section.index}</span>
+                  <span className="wrap-anywhere">{section.label}</span>
+                  <span className="bot-toc__count">{counts[section.id]}</span>
+                </a>
+              </li>
+            ))}
+          </ol>
+          <p className="meta-line mt-4">
+            {countLabel(ruleList.length, 'regra', 'regras')} ·{' '}
+            {countLabel(targetList.length, 'destino', 'destinos')}
+          </p>
+        </aside>
+      </div>
+
+      <div className="bot-quickbar" role="group" aria-label="Ações rápidas do bot">
+        <div className="bot-quickbar__status">
+          <p className="meta-line" suppressHydrationWarning>
+            {record.enabled ? 'Ativo' : 'Pausado'} · {formatRelativeTime(record.updatedAt)}
+          </p>
         </div>
-      </section>
-
-      <OutputsPanel botId={botId} subscriptions={subscriptions.data?.subscriptions ?? []} />
-
-      <Link
-        href="/connections"
-        className="inline-flex items-center gap-2 border-b border-accent pb-1 font-mono text-[11px] uppercase tracking-widest text-accent hover:text-accent-hover"
-      >
-        Conectar YouTube antes de rodar regras do YouTube <ArrowLeft size={14} className="rotate-180" />
-      </Link>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => toggle.mutate()}
+          disabled={toggle.isPending}
+        >
+          {record.enabled ? 'Pausar' : 'Ativar'}
+        </Button>
+        <Button
+          size="sm"
+          onClick={() => run.mutate(ruleList[0]?.id)}
+          disabled={ruleList.length === 0 || run.isPending}
+        >
+          {run.isPending ? (
+            <Loader2 size={15} className="animate-spin" />
+          ) : (
+            <Play size={15} />
+          )}
+          Rodar
+        </Button>
+      </div>
     </div>
   );
 }

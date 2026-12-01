@@ -11,7 +11,7 @@ const NAVEGACAO = [
 export function SiteFooter() {
   return (
     <footer className="site-footer mt-auto">
-      <div className="mx-auto max-w-[1500px] px-5 pb-8 pt-16 sm:px-8 sm:pt-20 lg:px-12 xl:px-16">
+      <div className="mx-auto max-w-[var(--page-max)] px-5 pb-8 pt-16 sm:px-8 sm:pt-20 lg:px-12 xl:px-16">
         <div className="grid gap-x-8 gap-y-10 sm:grid-cols-2 lg:grid-cols-12">
           <div className="lg:col-span-5">
             <div className="flex items-center gap-2.5">

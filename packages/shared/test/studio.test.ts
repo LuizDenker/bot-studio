@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   PERSONALITIES,
+  SPHERE_PALETTE_LABELS,
   SPHERE_PALETTES,
   resolveSpherePersonality,
 } from '../src/studio';
@@ -27,6 +28,13 @@ describe('elenco de esferas', () => {
       expect(SPHERE_PALETTES[personality.palette]).toBeDefined();
       expect(personality.face).toBeDefined();
       expect(personality.voice.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('dá nome editorial a todas as paletas', () => {
+    expect(Object.keys(SPHERE_PALETTE_LABELS)).toHaveLength(5);
+    for (const palette of Object.keys(SPHERE_PALETTES) as Array<keyof typeof SPHERE_PALETTES>) {
+      expect(SPHERE_PALETTE_LABELS[palette].length).toBeGreaterThan(0);
     }
   });
 });

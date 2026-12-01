@@ -30,13 +30,13 @@ export function SiteHeader() {
 
   return (
     <header className="studio-header sticky top-0 z-30 h-14">
-      <div className="mx-auto flex h-full max-w-[1800px] items-center gap-3 px-4 sm:gap-5 sm:px-6 xl:px-8">
+      <div className="mx-auto flex h-full max-w-[var(--header-max)] items-center gap-3 px-4 sm:gap-5 sm:px-6 xl:px-8">
         <Link href="/" className="flex shrink-0 items-center gap-2.5" aria-label="Bothub — catálogo">
           <span className="brand-mark" aria-hidden="true" />
           <span className="font-display text-base font-semibold tracking-tight text-ink">
             Bothub
           </span>
-          <span className="hidden font-mono text-[9px] uppercase tracking-[0.18em] text-muted 2xl:inline">
+          <span className="hidden font-mono text-nano uppercase tracking-[0.18em] text-muted 2xl:inline">
             curadoria &amp; estúdio
           </span>
         </Link>
@@ -48,7 +48,7 @@ export function SiteHeader() {
               href={link.href}
               aria-current={isActive(pathname, link.href) ? 'page' : undefined}
               className={cn(
-                'rounded-lg px-3 py-1.5 font-mono text-[10px] uppercase tracking-widest text-muted transition-colors hover:bg-accent/10 hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
+                'rounded-lg px-3 py-1.5 font-mono text-fine uppercase tracking-widest text-muted transition-colors hover:bg-accent/10 hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
                 isActive(pathname, link.href) && 'bg-accent/10 text-accent',
               )}
             >

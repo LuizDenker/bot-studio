@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { PERSONALITIES } from './studio-tokens';
-import { showcaseVoice, stageSignature, tabKeyIndex } from './showcase';
+import {
+  botSignature,
+  countLabel,
+  listLabel,
+  showcaseVoice,
+  stageSignature,
+  tabKeyIndex,
+} from './showcase';
 import type { PresetDTO } from './types';
 
 const preset = (overrides: Partial<PresetDTO> = {}): PresetDTO => ({
@@ -52,5 +59,21 @@ describe('helpers da vitrine', () => {
       rule: '—',
       output: '—',
     });
+  });
+
+  it('resume regras e destinos da ficha com rótulos de formato', () => {
+    expect(botSignature([{ type: 'youtube.search' }, { type: 'rss.aggregate' }], [{ kind: 'M3U8' }])).toEqual({
+      rule: 'youtube.search, rss.aggregate',
+      output: 'M3U8',
+    });
+    expect(botSignature([], [])).toEqual({ rule: '—', output: '—' });
+  });
+
+  it('pluraliza contagens e listas vazias', () => {
+    expect(countLabel(0, 'regra', 'regras')).toBe('0 regras');
+    expect(countLabel(1, 'regra', 'regras')).toBe('1 regra');
+    expect(countLabel(2, 'destino', 'destinos')).toBe('2 destinos');
+    expect(listLabel([])).toBe('—');
+    expect(listLabel(['a', 'b'])).toBe('a, b');
   });
 });

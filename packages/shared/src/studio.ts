@@ -106,6 +106,15 @@ export const SPHERE_PALETTE_IDS: readonly SpherePaletteId[] = [
   'steel',
 ];
 
+/** Nome editorial de cada paleta, usado em legendas da interface. */
+export const SPHERE_PALETTE_LABELS: Readonly<Record<SpherePaletteId, string>> = {
+  cobalt: 'Cobalto',
+  petrol: 'Petróleo',
+  ultramarine: 'Ultramar',
+  ice: 'Gelo',
+  steel: 'Aço',
+};
+
 /** Quatro personalidades assinadas; o quinto tom é só variação de luz. */
 export const PERSONALITIES = {
   /** Radar de lançamentos e synthwave: olho de visor, antenas, voz precisa. */

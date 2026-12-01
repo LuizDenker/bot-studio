@@ -139,7 +139,7 @@ export function RunEventsTimeline({ events, runs }: { events: RunEventDTO[]; run
                     <span className="event-dot" data-tone={event.tone} aria-hidden="true" />
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                        <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-accent">
+                        <span className="font-mono text-fine uppercase tracking-[0.18em] text-accent">
                           {KIND_LABELS[event.kind] ?? event.kind} · {TONE_LABELS[event.tone]}
                         </span>
                         <span className="text-sm text-foreground wrap-anywhere">{event.message}</span>

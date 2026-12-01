@@ -18,6 +18,7 @@ for (const block of blocks) {
 const componentSources = [
   '../components/bot-avatar.tsx',
   '../components/bot-showcase.tsx',
+  '../components/bot-profile-hero.tsx',
   '../components/bot-preset-picker.tsx',
   '../components/ui/button.tsx',
 ].map((path) => readFileSync(new URL(path, import.meta.url), 'utf8'));
@@ -41,6 +42,14 @@ describe('manifesto do estúdio', () => {
     expect(css).toContain('var(--bot-rim');
     expect(css).toContain('var(--bot-light');
     expect(componentSources[0]).toContain("'--bot-glow': palette.glow");
+  });
+
+  it('usa forma, elevação e medidas declaradas no manifesto', () => {
+    expect(studioTokens.radius.pill).toBe('9999px');
+    expect(studioTokens.elevation.hero).toContain('inset');
+    expect(css).toContain('var(--radius-pill)');
+    expect(css).toContain('var(--shadow-hero)');
+    expect(css).toContain('var(--layout-toc)');
   });
 
   it('não deixa cor hex ou rgba solta nos componentes da vitrine', () => {

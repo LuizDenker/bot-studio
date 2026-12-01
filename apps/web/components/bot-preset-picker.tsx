@@ -63,7 +63,7 @@ export function BotPresetPicker({
           </span>
           <span
             className={cn(
-              'font-mono text-[10px] uppercase tracking-widest text-muted transition-colors group-hover:text-accent',
+              'font-mono text-fine uppercase tracking-widest text-muted transition-colors group-hover:text-accent',
               selectedId === null && 'text-accent',
             )}
           >
@@ -107,7 +107,7 @@ export function BotPresetPicker({
             </span>
             <span
               className={cn(
-                'font-mono text-[10px] uppercase tracking-widest text-muted transition-colors group-hover:text-accent',
+                'font-mono text-fine uppercase tracking-widest text-muted transition-colors group-hover:text-accent',
                 selected && 'text-accent',
               )}
             >

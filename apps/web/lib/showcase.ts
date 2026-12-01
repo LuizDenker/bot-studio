@@ -1,4 +1,4 @@
-import { resolveSpherePersonality } from '@bothub/shared';
+import { resolveSpherePersonality, type TargetKind } from '@bothub/shared';
 import { CATEGORY_LABELS, FORMAT_LABELS, type PresetDTO } from './types';
 
 /** Quantos itens `PageUp`/`PageDown` avançam na faixa de esferas. */
@@ -49,5 +49,26 @@ export function stageSignature(preset: PresetDTO): {
     category: CATEGORY_LABELS[preset.category],
     rule: preset.ruleTypes.join(', ') || '—',
     output: preset.formats.map((format) => FORMAT_LABELS[format]).join(' · ') || '—',
+  };
+}
+
+/** Lista legível com fallback único para estados vazios. */
+export function listLabel(values: readonly string[], empty = '—'): string {
+  return values.length > 0 ? values.join(', ') : empty;
+}
+
+/** Contagem com plural correto para cabeçalhos de seção. */
+export function countLabel(count: number, singular: string, plural: string): string {
+  return `${count} ${count === 1 ? singular : plural}`;
+}
+
+/** Assinatura viva da ficha: regra(s) configurada(s) → destino(s) declarado(s). */
+export function botSignature(
+  rules: readonly { type: string }[],
+  targets: readonly { kind: TargetKind }[],
+): { rule: string; output: string } {
+  return {
+    rule: listLabel(rules.map((rule) => rule.type)),
+    output: listLabel(targets.map((target) => FORMAT_LABELS[target.kind] ?? target.kind)),
   };
 }

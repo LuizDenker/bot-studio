@@ -22,9 +22,9 @@ export function SiteSidebar() {
   return (
     <aside
       aria-label="Navegação lateral"
-      className="studio-rail sticky top-14 hidden h-[calc(100vh-3.5rem)] w-16 shrink-0 flex-col items-center py-5 lg:flex xl:w-[4.5rem]"
+      className="studio-rail hidden shrink-0 flex-col items-center py-5 lg:flex"
     >
-      <span className="mb-6 font-mono text-[9px] tracking-[0.2em] text-accent/70">BH</span>
+      <span className="rail-code mb-6">BH</span>
       <nav className="flex w-full flex-col items-center gap-2">
         {ITEMS.map((item) => {
           const active = isActive(pathname, item.href);
@@ -42,14 +42,12 @@ export function SiteSidebar() {
               )}
             >
               <Icon size={18} strokeWidth={1.8} />
-              <span className="hidden font-mono text-[8px] uppercase tracking-widest xl:block">
-                {item.label}
-              </span>
+              <span className="rail-label hidden xl:block">{item.label}</span>
             </Link>
           );
         })}
       </nav>
-      <span className="mt-auto font-mono text-[8px] tracking-[0.2em] text-muted/50">
+      <span className="rail-status mt-auto">
         {ITEMS.find((item) => isActive(pathname, item.href))?.code ?? '01'}
       </span>
     </aside>

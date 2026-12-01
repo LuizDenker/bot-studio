@@ -153,7 +153,7 @@ export function RuleEditor({
               <ArrowLeft size={14} /> Trocar modelo
             </Button>
           )}
-          <div className="flex border border-line font-mono text-[10px] uppercase tracking-widest">
+          <div className="flex border border-line font-mono text-fine uppercase tracking-widest">
             <button
               className={`flex items-center gap-1 px-2.5 py-2 sm:px-3 ${mode === 'form' ? 'bg-ink text-paper' : 'text-muted hover:text-accent'}`}
               onClick={() => setMode('form')}

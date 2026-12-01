@@ -561,6 +561,12 @@ Cada bloco abaixo pode ser colado como prompt em uma nova sessão do OpenCode. E
 
 > Nota: o halo do palco passou a consumir `--bot-glow`, `--bot-rim` e `--bot-light` da personalidade ativa (antes os valores eram injetados e ignorados), a `voice` virou legenda mono ligada por `aria-describedby` e a região `aria-live` anuncia modelo, voz e clone. O clone agora é global: `aria-busy` e o CTA “clonando…” permanecem visíveis mesmo ao trocar de esfera, e o palco nomeia o preset em clonagem. A faixa ganhou dica “deslize para explorar” e `PageUp`/`PageDown` (três esferas por passo), além de `aria-orientation`. O hash de personalidade usa `>>> 0` para nunca gerar índice negativo. Cores hex/rgba soltas saíram dos componentes da vitrine; `studio-tokens.test.ts` verifica o halo e proíbe literais de cor nesses arquivos, `showcase.test.ts` cobre teclado/voz/assinatura e `hub.test.ts` exige `personality` no catálogo. Nenhuma dependência, migração ou acesso a produção foi adicionado.
 
+### Etapa 7 — estúdio da ficha e tokens de forma (concluída ✅)
+
+> Leve a identidade da vitrine para a ficha do bot e feche a dívida de CSS: forma, elevação e medidas no manifesto, sem novas dependências.
+
+> Nota: `BotProfileHero` abre a ficha com esfera XL, halo `--bot-*`, voz da personalidade, assinatura `paleta → regra → destino`, status e ações de rodar/pausar; um sumário lateral (`bot-toc`) liga `01 Regras`, `02 Destinos`, `03 Execuções` e `04 Saídas`, e a `bot-quickbar` mantém as ações ao alcance no mobile, respeitando `safe-area-inset-bottom`. Cada seção ganhou contador (`section-count`), o vazio de regras oferece a primeira ação e datas passaram a usar tempo relativo (`formatRelativeTime`) com data completa no `title`. O manifesto `studio-tokens.ts` agora cobre `radius`, `elevation` e `layout`; `globals.css` usa `--radius-*`, `--shadow-hero/stage/soft/sphere/focus`, `--layout-header/rail/rail-wide/toc`, `--page-max` e `--header-max`, e utilities arbitrárias de tipografia e largura saíram dos componentes tocados (`text-nano`, `text-fine`, `text-micro`). `SPHERE_PALETTE_LABELS` dá nome editorial às cinco paletas. Testes: `studio-tokens.test.ts` valida os novos tokens e proíbe hex/rgba no `BotProfileHero`; `showcase.test.ts` cobre `botSignature`/`countLabel`; `utils.test.ts` fixa o tempo relativo; `studio.test.ts` exige rótulo para todas as paletas. Nenhuma dependência, migração ou acesso a produção foi adicionado.
+
 ---
 
 ## 11. Critérios de aceite globais

@@ -19,7 +19,7 @@ Frase-recorrente: `ORIGEM → REGRA → SAÍDA`. Ela aparece no hero, na ficha e
 | Domínio | `packages/shared/src/studio.ts` | Paletas, elenco, `voice` e resolver determinístico |
 | Presets | `packages/core/src/presets.ts` | Cada preset declara sua `personality` |
 | API | `apps/api/src/routes/catalog.ts` | Publica `personality` no catálogo (campo aditivo) |
-| Front | `apps/web/lib/studio-tokens.ts` | Manifesto tipado: cor, movimento, tipografia, elenco |
+| Front | `apps/web/lib/studio-tokens.ts` | Manifesto tipado: cor, movimento, tipografia, forma, elevação, layout e elenco |
 | Runtime CSS | `apps/web/app/globals.css` | Variáveis CSS usadas pelos componentes |
 | Contrato | `apps/web/lib/studio-tokens.test.ts` | Falha se CSS e manifesto divergirem |
 
@@ -53,7 +53,11 @@ Três vozes, sem quarta família:
 - **Corpo** (`--font-body`): leitura confortável, `line-height: 1.65`.
 - **Mono** (`--font-mono`): índices (`01`), rótulos, metadados, status. É a “voz de máquina” do estúdio.
 
-Escala: `--step-micro` (0.6875rem) → `--step-meta` (0.75rem) → `--step-body` (1rem) → `--step-lead` → `--step-section` → `--step-title` → `--step-display` (até 6.25rem). Hierarquia dramática vem da distância entre degraus, não de mais peso.
+Escala: `--step-nano` (0.5rem) → `--step-fine` (0.625rem) → `--step-micro` (0.6875rem) → `--step-meta` (0.75rem) → `--step-body` (1rem) → `--step-lead` → `--step-section` → `--step-title` → `--step-display` (até 6.25rem). Hierarquia dramática vem da distância entre degraus, não de mais peso. No Tailwind, `text-nano`, `text-fine` e `text-micro` leem esses degraus.
+
+## 4.1 Forma e elevação
+
+Raios (`--radius-xs` a `--radius-lg`, além de `--radius-pill`) e sombras (`--shadow-hero`, `--shadow-stage`, `--shadow-soft`, `--shadow-sphere`, `--shadow-focus`) também vivem no manifesto. Componente novo escolhe um token; não inventa `border-radius` nem `box-shadow` solto. Medidas estruturais (`--layout-header`, `--layout-rail`, `--layout-toc`, `--page-max`, `--header-max`) evitam números mágicos em utilities.
 
 ## 5. Movimento
 
@@ -92,6 +96,8 @@ O palco consome `--bot-glow`, `--bot-rim` e `--bot-light` da personalidade ativa
 ## 7. Regras de composição
 
 - **Palco, não lista.** Um bot em foco; os demais ficam na faixa de bolhas. A faixa rola no mobile e nunca empurra a página para fora.
+- **Ficha é palco com índice.** A ficha do bot repete a esfera XL, o halo e a voz da vitrine. Em telas largas, um sumário `01–04` fica preso à direita; no mobile, a mesma ordem de seções basta, e uma barra de ações fixa mantém “rodar” e “pausar” ao alcance do polegar.
+- **Contagem visível.** Cada seção mostra quantos itens tem (`section-count`), e listas vazias explicam o próximo passo em vez de só dizer “nada aqui”.
 - **Faixa com saída.** No mobile, a legenda “deslize para explorar” revela que a faixa continua. `PageUp`/`PageDown` movem três esferas por vez, além das setas, `Home` e `End`.
 - **Ação única.** Cada palco tem um CTA principal (clonar). Ações destrutivas vivem na ficha, atrás de contexto.
 - **Sem caixas repetidas.** painéis usam luz de fundo e uma linha superior; não usamos `card` com borda em toda seção.
@@ -120,6 +126,8 @@ Os estados de espera e falha têm o mesmo vocabulário do resto do estúdio: tip
 - Os filtros `q`, `type` e `format` da vitrine vivem na URL. Busca é normalizada (espaços colapsados, até 120 caracteres) e escrita com debounce de 250 ms; origem e saída só aceitam valores do manifesto. Parâmetros de outras features são preservados.
 - O palco tem região `aria-live="polite"` para anunciar o modelo em destaque, a `voice` e o início do clone. O contador de modelos e a lista vazia também falam com leitores de tela.
 - **O clone é global.** Enquanto uma mutação está pendente, o painel fica `aria-busy` e o CTA mostra “clonando…”; se o usuário trocar de esfera, o palco nomeia o modelo que está sendo clonado em vez de esconder o estado.
+- **A ficha tem mapa e atalho.** O sumário lateral (`bot-toc`) aponta para `#secao-regras`, `#secao-destinos`, `#secao-execucoes` e `#secao-saidas`; os alvos usam `scroll-mt` para não sumirem sob a topbar. Datas de atualização e de último run aparecem em tempo relativo (`há 5 minutos`), com a data completa no `title`.
+- **A barra rápida não cobre conteúdo.** No mobile, `bot-quickbar` fica `sticky` no rodapé da viewport, respeita `safe-area-inset-bottom` e some em telas largas, onde as ações já vivem no cabeçalho.
 - Movimento é sempre condicionado a `prefers-reduced-motion`; spinners, pulsos e `scroll-behavior` param quando o usuário pede menos animação.
 - O SVG volumétrico é a esfera canônica. Arquivos `.webp` só são carregados quando explicitamente informados, para não gerar requisições a assets opcionais ausentes.
 - A faixa de modelos vem antes do palco na árvore (`tablist → tabpanel`); CSS preserva o palco acima na tela sem quebrar a ordem de foco.
@@ -135,4 +143,4 @@ corepack pnpm build
 
 Para subir o ambiente local após um restart: `powershell -ExecutionPolicy Bypass -File .\scripts\dev-up.ps1`. O script é idempotente e sobe Redis → Postgres → API → worker → web → CDP.
 
-O teste `studio-tokens.test.ts` garante que nenhuma variável de `globals.css` saia do manifesto tipado. `packages/shared/test/studio.test.ts` garante que o elenco dos presets continua explícito e determinístico.
+O teste `studio-tokens.test.ts` garante que nenhuma variável de `globals.css` saia do manifesto tipado; `showcase.test.ts` cobre teclado, voz, assinatura e contagens; `utils.test.ts` fixa o tempo relativo. `packages/shared/test/studio.test.ts` garante que o elenco dos presets continua explícito e determinístico.
