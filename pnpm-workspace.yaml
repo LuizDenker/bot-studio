@@ -4,6 +4,7 @@ packages:
 
 overrides:
   '@fastify/static': ^10.1.2
+  cross-spawn: ^7.1.0
   deepmerge-ts: ^8.0.0
   effect: ^3.22.1
   glob: ^14.0.2
