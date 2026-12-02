@@ -567,6 +567,18 @@ Cada bloco abaixo pode ser colado como prompt em uma nova sessão do OpenCode. E
 
 > Nota: `BotProfileHero` abre a ficha com esfera XL, halo `--bot-*`, voz da personalidade, assinatura `paleta → regra → destino`, status e ações de rodar/pausar; um sumário lateral (`bot-toc`) liga `01 Regras`, `02 Destinos`, `03 Execuções` e `04 Saídas`, e a `bot-quickbar` mantém as ações ao alcance no mobile, respeitando `safe-area-inset-bottom`. Cada seção ganhou contador (`section-count`), o vazio de regras oferece a primeira ação e datas passaram a usar tempo relativo (`formatRelativeTime`) com data completa no `title`. O manifesto `studio-tokens.ts` agora cobre `radius`, `elevation` e `layout`; `globals.css` usa `--radius-*`, `--shadow-hero/stage/soft/sphere/focus`, `--layout-header/rail/rail-wide/toc`, `--page-max` e `--header-max`, e utilities arbitrárias de tipografia e largura saíram dos componentes tocados (`text-nano`, `text-fine`, `text-micro`). `SPHERE_PALETTE_LABELS` dá nome editorial às cinco paletas. Testes: `studio-tokens.test.ts` valida os novos tokens e proíbe hex/rgba no `BotProfileHero`; `showcase.test.ts` cobre `botSignature`/`countLabel`; `utils.test.ts` fixa o tempo relativo; `studio.test.ts` exige rótulo para todas as paletas. Nenhuma dependência, migração ou acesso a produção foi adicionado.
 
+### Etapa 8 — paleta de comandos global (concluída ✅)
+
+> Atravesse o produto sem mouse: `Ctrl/⌘+K` abre uma paleta única de páginas, bots e modelos, com foco preso e navegação por teclado.
+
+> Nota: `CommandPaletteProvider` vive no layout e o cabeçalho trocou o campo de busca por um botão `aria-keyshortcuts="Control+K Meta+K"`. O diálogo usa `role="dialog"` + `aria-modal`, `combobox`/`listbox`/`option`, `aria-activedescendant`, foco inicial no campo, retorno de foco ao fechar, `Tab` preso no painel e `↑`/`↓`/`Home`/`End`/`Enter`/`Esc`. `command-palette.ts` normaliza acentos, pontua relevância, agrupa páginas → bots → modelos e destaca ocorrências; bots e modelos vêm do cache (`useQuery`) e entram como páginas quando a sessão não existe. O corpo trava o scroll sem deslocar a página (compensação de scrollbar) e a animação é desligada em `prefers-reduced-motion`. Testes: `command-palette.test.ts` cobre normalização, conversão, ranking, grupos e highlight. Nenhuma dependência nova ou migração.
+
+### Etapa 9 — execuções ao vivo e mesa de execução (concluída ✅)
+
+> Troque o polling cego por um stream e dê à seção de execuções uma leitura de “mesa ao vivo”, sem quebrar o fallback nem a acessibilidade.
+
+> Nota: `GET /api/v1/bots/:botId/runs/stream` é um SSE autenticado (sessão + dono do bot) que entrega snapshot inicial de runs/eventos, atualizações a cada 2 s, heartbeat de 15 s e encerramento limpo no `close`. A ficha usa `useRunStream`, hidrata os caches do React Query (`runs`/`events`) e, se o stream falhar, cai automaticamente para polling de 5 s com backoff exponencial (1 s → 15 s) e reconexão. A UI ganhou o selo `run-stream` (Conectando/Ao vivo/Reconectando/Offline, com ponto pulsante desligado em `prefers-reduced-motion`), um resumo `run-summary` (fila, executando, concluídas, atenção), tabela em `run-table-shell` com realce de linha em execução/falha, ação `run-action` nas regras e vazio próprio. `runs-route.test.ts` cobre 401, snapshot inicial do SSE e escopo de usuário. Nenhuma dependência nova ou migração.
+
 ---
 
 ## 11. Critérios de aceite globais

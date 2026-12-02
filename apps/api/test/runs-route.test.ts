@@ -288,4 +288,65 @@ describe('rotas de execução', () => {
     });
     expect(forbidden.statusCode).toBe(403);
   });
+
+  it('protege o stream de execuções e entrega o snapshot inicial', async () => {
+    const unauthorized = await app.inject({
+      method: 'GET',
+      url: '/api/v1/bots/bot-1/runs/stream',
+    });
+    expect(unauthorized.statusCode).toBe(401);
+
+    await runsRepo.create({ botId: 'bot-1', ruleId: 'rule-1', trigger: 'CRON' });
+    await eventsRepo.create({
+      botId: 'bot-1',
+      runId: 'run_1',
+      ruleId: 'rule-1',
+      kind: 'rule.queued',
+      message: 'Na fila',
+    });
+
+    await app.listen({ port: 0, host: '127.0.0.1' });
+    const address = app.server.address();
+    if (!address || typeof address === 'string') throw new Error('porta indisponível');
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 4_000);
+    try {
+      const response = await fetch(
+        `http://127.0.0.1:${address.port}/api/v1/bots/bot-1/runs/stream`,
+        {
+          headers: { cookie: `bothub_session=${cookie}` },
+          signal: controller.signal,
+        },
+      );
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-type')).toContain('text/event-stream');
+
+      const reader = response.body?.getReader();
+      if (!reader) throw new Error('sem corpo no stream');
+      const decoder = new TextDecoder();
+      let buffer = '';
+      while (!buffer.includes('event: snapshot')) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        buffer += decoder.decode(chunk.value, { stream: true });
+      }
+
+      expect(buffer).toContain('event: snapshot');
+      const payloadLine = buffer
+        .split('\n')
+        .find((line) => line.startsWith('data: ') && line.includes('"runs"'));
+      expect(payloadLine).toBeTruthy();
+      const payload = JSON.parse(payloadLine!.slice('data: '.length)) as {
+        runs: unknown[];
+        events: unknown[];
+      };
+      expect(payload.runs).toHaveLength(1);
+      expect(payload.events).toHaveLength(1);
+      await reader.cancel();
+    } finally {
+      clearTimeout(timeout);
+      controller.abort();
+    }
+  });
 });

@@ -116,6 +116,8 @@ A execução deixou de ser caixa-preta. `onEvent` do motor escreve no log estrut
 
 Na ficha, a timeline aparece dentro de **Execuções**: agrupa eventos por run, lê do mais antigo para o mais novo e usa a mesma gramática de cores dos status. A trilha vertical é uma linha de luz com pontos — não uma tabela dentro da tabela. No máximo três runs por vez; o resto fica resumido.
 
+A seção de execuções é uma **mesa ao vivo**: `GET /bots/:botId/runs/stream` entrega um snapshot de runs/eventos e atualizações a cada 2 s por SSE, com heartbeat de 15 s. O selo `run-stream` diz se a conexão está ao vivo, reconectando ou offline; o resumo `run-summary` mostra fila, execução, concluídas e atenção; linhas em execução ou com falha ganham um fio de luz à esquerda. Se o stream cair, o web assume polling de 5 s até reconectar — a página nunca fica muda.
+
 A ponte `apps/api/src/run-events.ts` nunca deixa uma falha de banco quebrar o job: o erro vira `run_event.persist_error` no log e a execução continua. Quando o BullMQ reprocessa um job com o mesmo `runId`, marcos únicos (`started`, `failed`, `finished` etc.) são gravados uma vez; `rule.target` permanece por destino.
 
 ## 9. Estados e navegação
@@ -127,6 +129,8 @@ Os estados de espera e falha têm o mesmo vocabulário do resto do estúdio: tip
 - O palco tem região `aria-live="polite"` para anunciar o modelo em destaque, a `voice` e o início do clone. O contador de modelos e a lista vazia também falam com leitores de tela.
 - **O clone é global.** Enquanto uma mutação está pendente, o painel fica `aria-busy` e o CTA mostra “clonando…”; se o usuário trocar de esfera, o palco nomeia o modelo que está sendo clonado em vez de esconder o estado.
 - **A ficha tem mapa e atalho.** O sumário lateral (`bot-toc`) aponta para `#secao-regras`, `#secao-destinos`, `#secao-execucoes` e `#secao-saidas`; os alvos usam `scroll-mt` para não sumirem sob a topbar. Datas de atualização e de último run aparecem em tempo relativo (`há 5 minutos`), com a data completa no `title`.
+- **A paleta é global.** `Ctrl/⌘+K` abre a paleta de páginas, bots e modelos de qualquer tela. O foco entra no campo, `↑`/`↓`/`Home`/`End` percorrem resultados, `Enter` abre, `Esc` fecha e devolve o foco ao gatilho; `Tab` fica preso no painel. O corpo trava o scroll sem deslocar a página.
+- **Ao vivo com fallback.** O status do stream é anunciado por `role="status"` e o ponto pulsante some em `prefers-reduced-motion`. Nada de spinner eterno: ou o selo está ao vivo, ou o polling assume.
 - **A barra rápida não cobre conteúdo.** No mobile, `bot-quickbar` fica `sticky` no rodapé da viewport, respeita `safe-area-inset-bottom` e some em telas largas, onde as ações já vivem no cabeçalho.
 - Movimento é sempre condicionado a `prefers-reduced-motion`; spinners, pulsos e `scroll-behavior` param quando o usuário pede menos animação.
 - O SVG volumétrico é a esfera canônica. Arquivos `.webp` só são carregados quando explicitamente informados, para não gerar requisições a assets opcionais ausentes.

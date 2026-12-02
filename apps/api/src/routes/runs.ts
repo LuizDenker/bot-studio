@@ -36,24 +36,6 @@ interface IdParams {
   botId?: string;
 }
 
-interface PaginationQuery {
-  limit?: string;
-  cursor?: string;
-}
-
-function parseLimit(value: unknown, fallback: number): number {
-  const parsed = typeof value === 'string' ? Number(value) : Number.NaN;
-  return Number.isFinite(parsed) ? Math.max(1, Math.min(200, Math.floor(parsed))) : fallback;
-}
-
-function parsePagination(query: unknown, fallback: number) {
-  const { limit, cursor } = (query ?? {}) as PaginationQuery;
-  return {
-    limit: parseLimit(limit, fallback),
-    cursor: typeof cursor === 'string' && cursor ? cursor : null,
-  };
-}
-
 export async function runsRoutes(app: FastifyInstance, options: RunsRoutesOptions): Promise<void> {
   /** Cria o Run antes de enfileirar, para que a resposta já traga o runId. */
   async function startRun(session: SessionRecord, botId: string, ruleId: string) {
@@ -111,37 +93,127 @@ export async function runsRoutes(app: FastifyInstance, options: RunsRoutesOption
     return reply.code(202).send(await startRun(session, botId, ruleId));
   });
 
-  app.get('/bots/:botId/runs', async (request) => {
-    const session = await requireSession(request, options.sessionStore);
-    const { botId } = request.params as IdParams;
-    if (!botId) throw new HttpError(400, 'botId obrigatório');
+  async function assertBotOwnership(session: SessionRecord, botId: string) {
     const bot = await options.bots.findById(botId);
     if (!bot || bot.userId !== session.userId) throw new HttpError(403, 'Bot não pertence ao usuário');
-    const pagination = parsePagination(request.query, 50);
+  }
+
+  async function loadRunsSnapshot(botId: string) {
     const page = options.runs.listByBotPage
-      ? await options.runs.listByBotPage(botId, pagination)
+      ? await options.runs.listByBotPage(botId, { limit: 50 })
       : {
-          runs: await options.runs.listByBot(botId, pagination.limit),
+          runs: await options.runs.listByBot(botId, 50),
           nextCursor: null,
           hasMore: false,
         };
     return page;
+  }
+
+  async function loadEventsSnapshot(botId: string) {
+    if (options.events?.listByBotPage) {
+      return options.events.listByBotPage(botId, { limit: 200 });
+    }
+    return {
+      events: options.events ? await options.events.listByBot(botId, 200) : [],
+      nextCursor: null,
+      hasMore: false,
+    };
+  }
+
+  app.get('/bots/:botId/runs', async (request) => {
+    const session = await requireSession(request, options.sessionStore);
+    const { botId } = request.params as IdParams;
+    if (!botId) throw new HttpError(400, 'botId obrigatório');
+    await assertBotOwnership(session, botId);
+    return loadRunsSnapshot(botId);
   });
 
   app.get('/bots/:botId/events', async (request) => {
     const session = await requireSession(request, options.sessionStore);
     const { botId } = request.params as IdParams;
     if (!botId) throw new HttpError(400, 'botId obrigatório');
-    const bot = await options.bots.findById(botId);
-    if (!bot || bot.userId !== session.userId) throw new HttpError(403, 'Bot não pertence ao usuário');
-    const pagination = parsePagination(request.query, 200);
-    if (options.events?.listByBotPage) {
-      return options.events.listByBotPage(botId, pagination);
-    }
-    return {
-      events: options.events ? await options.events.listByBot(botId, pagination.limit) : [],
-      nextCursor: null,
-      hasMore: false,
+    await assertBotOwnership(session, botId);
+    return loadEventsSnapshot(botId);
+  });
+
+  app.get('/bots/:botId/runs/stream', async (request, reply) => {
+    const session = await requireSession(request, options.sessionStore);
+    const { botId } = request.params as IdParams;
+    if (!botId) throw new HttpError(400, 'botId obrigatório');
+    await assertBotOwnership(session, botId);
+
+    reply.hijack();
+    const raw = reply.raw;
+    raw.statusCode = 200;
+    raw.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    raw.setHeader('Cache-Control', 'no-cache, no-transform');
+    raw.setHeader('Connection', 'keep-alive');
+    raw.setHeader('X-Accel-Buffering', 'no');
+    raw.flushHeaders?.();
+
+    let closed = false;
+    const timerRef: { current?: ReturnType<typeof setInterval> } = {};
+
+    const send = (event: string, payload: unknown) => {
+      if (closed) return;
+      raw.write(`event: ${event}\n`);
+      raw.write(`data: ${JSON.stringify(payload)}\n\n`);
     };
+
+    const heartbeat = setInterval(() => {
+      if (!closed) raw.write(': ping\n\n');
+    }, 15_000);
+
+    const cleanup = () => {
+      if (closed) return;
+      closed = true;
+      if (timerRef.current !== undefined) clearInterval(timerRef.current);
+      clearInterval(heartbeat);
+    };
+
+    raw.on('close', cleanup);
+    raw.on('error', cleanup);
+
+    try {
+      const [runsPage, eventsPage] = await Promise.all([
+        loadRunsSnapshot(botId),
+        loadEventsSnapshot(botId),
+      ]);
+      send('snapshot', {
+        runs: runsPage.runs,
+        events: eventsPage.events,
+        at: new Date().toISOString(),
+      });
+    } catch (error) {
+      send('error', { message: (error as Error).message ?? 'Falha ao carregar dados' });
+      cleanup();
+      raw.end();
+      return;
+    }
+
+    if (closed) return;
+
+    let running = false;
+    timerRef.current = setInterval(async () => {
+      if (closed || running) return;
+      running = true;
+      try {
+        const [runsPage, eventsPage] = await Promise.all([
+          loadRunsSnapshot(botId),
+          loadEventsSnapshot(botId),
+        ]);
+        send('update', {
+          runs: runsPage.runs,
+          events: eventsPage.events,
+          at: new Date().toISOString(),
+        });
+      } catch {
+        send('error', { message: 'Falha ao sincronizar' });
+        cleanup();
+        raw.end();
+      } finally {
+        running = false;
+      }
+    }, 2_000);
   });
 }

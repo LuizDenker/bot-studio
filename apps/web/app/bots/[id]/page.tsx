@@ -20,6 +20,7 @@ import { Button } from '@/components/ui/button';
 import { api } from '@/lib/api';
 import type { BotPreset } from '@/lib/bot-presets';
 import { useSession } from '@/lib/hooks';
+import { useRunStream, type RunStreamStatus } from '@/lib/use-run-stream';
 import { countLabel } from '@/lib/showcase';
 import { formatDate, formatRelativeTime } from '@/lib/utils';
 
@@ -29,6 +30,13 @@ const SECTIONS = [
   { id: 'secao-execucoes', index: '03', label: 'Execuções' },
   { id: 'secao-saidas', index: '04', label: 'Saídas' },
 ] as const;
+
+const RUN_STREAM_LABELS: Record<RunStreamStatus, string> = {
+  connecting: 'Conectando',
+  live: 'Ao vivo',
+  reconnecting: 'Reconectando',
+  offline: 'Offline',
+};
 
 export default function BotPage() {
   const params = useParams<{ id: string }>();
@@ -70,13 +78,20 @@ export default function BotPage() {
     queryKey: ['runs', botId],
     queryFn: () => api.listRuns(botId),
     enabled: Boolean(botId),
-    refetchInterval: 5_000,
   });
   const events = useQuery({
     queryKey: ['events', botId],
     queryFn: () => api.listRunEvents(botId),
     enabled: Boolean(botId),
-    refetchInterval: 5_000,
+  });
+
+  const runStream = useRunStream({
+    botId,
+    enabled: Boolean(botId) && session.isSuccess,
+    fallbackRefetch: () => {
+      void runs.refetch();
+      void events.refetch();
+    },
   });
   const subscriptions = useQuery({
     queryKey: ['subscriptions', botId],
@@ -259,8 +274,10 @@ export default function BotPage() {
                         aria-label={`Rodar regra ${rule.type}`}
                         onClick={() => run.mutate(rule.id)}
                         disabled={run.isPending}
+                        className="run-action"
                       >
-                        <Play size={14} />
+                        <Play size={12} />
+                        Rodar
                       </Button>
                     </div>
                   </div>
@@ -287,7 +304,10 @@ export default function BotPage() {
                 <span className="index-no text-accent">03</span>
                 <h2 className="section-title">Execuções</h2>
                 <span className="section-count">{counts['secao-execucoes']}</span>
-                <span className="meta-line">histórico recente</span>
+                <span className={`run-stream run-stream--${runStream.status}`} role="status">
+                  <span className="run-stream__dot" aria-hidden="true" />
+                  {RUN_STREAM_LABELS[runStream.status]}
+                </span>
               </div>
               <Button
                 size="sm"
